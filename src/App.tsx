@@ -1,23 +1,93 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AssetSidebar } from './components/editor/AssetSidebar';
 import { CellInspector } from './components/editor/CellInspector';
 import { ValidatorPanel } from './components/editor/ValidatorPanel';
 import { TopBar } from './components/layout/TopBar';
 import { LevelManagerModal } from './components/modals/LevelManagerModal';
+import { PlaytestBoard } from './components/playtest/PlaytestBoard';
+import { PlaytestDock } from './components/playtest/PlaytestDock';
+import { PlaytestSidebar } from './components/playtest/PlaytestSidebar';
+import { ResultOverlay } from './components/playtest/ResultOverlay';
 import { BoardGrid } from './components/stage/BoardGrid';
 import { DockAndBoosters } from './components/stage/DockAndBoosters';
+import type { LevelDefinition } from './engine';
+import { usePlaytestController } from './state/usePlaytestController';
 import { useStudioStore } from './state/useStudioStore';
 
 export default function App() {
-  const studio = useStudioStore();
+  const [mode, setMode] = useState<'edit' | 'play'>('edit');
+  const isPlaying = mode === 'play';
+
+  const studio = useStudioStore(isPlaying);
+  const playtest = usePlaytestController(studio.showToast);
+
   const [levelsModalOpen, setLevelsModalOpen] = useState(false);
   const [highlightPositions, setHighlightPositions] = useState<Set<string>>(new Set());
+
+  const handleEnterPlaytest = useCallback(() => {
+    if (studio.validation.totalCars === 0) {
+      studio.showToast('Bản đồ chưa có xe nào — hãy đặt xe trước khi chơi thử!', 'error');
+      return;
+    }
+    if (!studio.validation.isValid) {
+      studio.showToast(
+        'Lưu ý: Màn chơi đang có cảnh báo Validator — bạn vẫn có thể chơi thử để kiểm tra cơ chế.',
+        'warn',
+      );
+    }
+    playtest.startPlaytest(studio.level);
+    setMode('play');
+  }, [playtest, studio]);
+
+  const handleExitPlaytest = useCallback(() => {
+    playtest.stopPlaytest();
+    setMode('edit');
+  }, [playtest]);
+
+  const handleResetPlaytest = useCallback(() => {
+    playtest.startPlaytest(studio.level);
+  }, [playtest, studio.level]);
+
+  const handleSwitchSampleInPlaytest = useCallback(
+    (sample: LevelDefinition) => {
+      studio.loadLevel(sample);
+      playtest.startPlaytest(sample);
+    },
+    [playtest, studio],
+  );
+
+  // Playtest keyboard shortcuts: Esc (Edit), R (Reset), Ctrl+Z (Booster Undo)
+  useEffect(() => {
+    if (!isPlaying) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleExitPlaytest();
+      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        handleResetPlaytest();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        playtest.handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleExitPlaytest, handleResetPlaytest, isPlaying, playtest]);
 
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-slate-50">
       <TopBar
         level={studio.level}
         validation={studio.validation}
+        isPlaying={isPlaying}
         canUndo={studio.canUndo}
         canRedo={studio.canRedo}
         onChangeName={studio.updateLevelName}
@@ -26,78 +96,118 @@ export default function App() {
         onRedo={studio.editorRedo}
         onSave={studio.saveCurrentLevel}
         onOpenLevelsModal={() => setLevelsModalOpen(true)}
-        onStartPlaytest={() =>
-          studio.showToast(
-            'Chế độ Chơi thử (Playtest + Animation) sẽ được kích hoạt ngay ở Gate 4!',
-            'info',
-          )
-        }
+        onStartPlaytest={handleEnterPlaytest}
+        onStopPlaytest={handleExitPlaytest}
+        onResetPlaytest={handleResetPlaytest}
       />
 
       {/* Main 2-column Whiteboard Studio Workspace */}
       <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_380px]">
-        {/* LEFT / CENTER: Playfield Stage (Map M×N + Waiting Dock + 4 Boosters) */}
+        {/* LEFT / CENTER: Playfield Stage (Edit OR Live Playtest) */}
         <section className="flex flex-col items-center justify-start gap-3">
-          {/* Mode Pill + Quick Hint */}
           <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-panel/80 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="rounded-md bg-sky-500/20 px-2 py-0.5 font-display text-xs font-bold text-sky-300">
-                EDIT MODE
+              <span
+                className={`rounded-md px-2 py-0.5 font-display text-xs font-bold ${
+                  isPlaying
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-sky-500/20 text-sky-300'
+                }`}
+              >
+                {isPlaying ? 'PLAYTEST MODE' : 'EDIT MODE'}
               </span>
               <span className="font-semibold text-slate-200">{studio.level.name}</span>
             </div>
             <span className="text-[11px] text-slate-400">
-              Chuột trái: Đặt · Kéo: Vẽ liên tục · Chuột phải: Xóa
+              {isPlaying
+                ? 'Click xe mở mắt · R: Chơi lại · Esc: Sửa màn'
+                : 'Chuột trái: Đặt · Kéo: Vẽ · Chuột phải: Xóa'}
             </span>
           </div>
 
-          <div className="flex w-full flex-col items-center">
-            <BoardGrid
-              level={studio.level}
-              openCarKeys={studio.openCarKeys}
-              activeTool={studio.activeTool}
-              selectedPos={studio.selectedPos}
-              selectedTunnelId={studio.selectedTunnelId}
-              highlightPositions={highlightPositions}
-              onApplyToolAt={studio.applyToolAt}
-              onSelectTunnel={(id) => {
-                studio.setSelectedTunnelId(id);
-                studio.setSelectedPos(null);
-              }}
-            />
-            <DockAndBoosters
-              boosters={studio.level.boosters}
-              onUpdateBoosters={studio.updateBoosters}
-            />
-          </div>
+          {isPlaying && playtest.gameState ? (
+            <div className="flex w-full flex-col items-center">
+              <PlaytestBoard
+                gameState={playtest.gameState}
+                openCarKeys={playtest.openCarKeys}
+                lastBurst={playtest.lastBurst}
+                shakePos={playtest.shakePos}
+                onPickCar={playtest.handlePickCar}
+              />
+              <PlaytestDock
+                gameState={playtest.gameState}
+                lastBurst={playtest.lastBurst}
+                onPickHoldingCar={playtest.handlePickHoldingCar}
+                onUndo={playtest.handleUndo}
+                onShuffle={playtest.handleShuffle}
+                onPushOut={playtest.handlePushOut}
+                onMagnet={playtest.handleMagnet}
+              />
+            </div>
+          ) : (
+            <div className="flex w-full flex-col items-center">
+              <BoardGrid
+                level={studio.level}
+                openCarKeys={studio.openCarKeys}
+                activeTool={studio.activeTool}
+                selectedPos={studio.selectedPos}
+                selectedTunnelId={studio.selectedTunnelId}
+                highlightPositions={highlightPositions}
+                onApplyToolAt={studio.applyToolAt}
+                onSelectTunnel={(id) => {
+                  studio.setSelectedTunnelId(id);
+                  studio.setSelectedPos(null);
+                }}
+              />
+              <DockAndBoosters
+                boosters={studio.level.boosters}
+                onUpdateBoosters={studio.updateBoosters}
+              />
+            </div>
+          )}
         </section>
 
-        {/* RIGHT SIDEBAR: Asset Palette + Cell Inspector + Realtime Validator */}
+        {/* RIGHT SIDEBAR: Asset Palette (Edit) OR Live Playtest HUD (Play) */}
         <aside className="flex flex-col gap-4">
-          <AssetSidebar
-            activeTool={studio.activeTool}
-            onSelectTool={studio.setActiveTool}
-            onClearBoard={studio.clearBoard}
-          />
+          {isPlaying && playtest.gameState ? (
+            <PlaytestSidebar
+              gameState={playtest.gameState}
+              remainingCars={playtest.remainingCars}
+              logs={playtest.logs}
+              sampleLevels={studio.sampleLevels}
+              onReset={handleResetPlaytest}
+              onExitPlaytest={handleExitPlaytest}
+              onToggleUnlimited={playtest.toggleUnlimitedBoosters}
+              onSwitchSample={handleSwitchSampleInPlaytest}
+            />
+          ) : (
+            <>
+              <AssetSidebar
+                activeTool={studio.activeTool}
+                onSelectTool={studio.setActiveTool}
+                onClearBoard={studio.clearBoard}
+              />
 
-          <CellInspector
-            level={studio.level}
-            selectedPos={studio.selectedPos}
-            selectedTunnelId={studio.selectedTunnelId}
-            onUpdateCell={studio.updateSelectedCell}
-            onUpdateTunnel={studio.updateLockedTunnel}
-            onRemoveTunnel={studio.removeLockedTunnel}
-            onClearSelection={() => {
-              studio.setSelectedPos(null);
-              studio.setSelectedTunnelId(null);
-            }}
-          />
+              <CellInspector
+                level={studio.level}
+                selectedPos={studio.selectedPos}
+                selectedTunnelId={studio.selectedTunnelId}
+                onUpdateCell={studio.updateSelectedCell}
+                onUpdateTunnel={studio.updateLockedTunnel}
+                onRemoveTunnel={studio.removeLockedTunnel}
+                onClearSelection={() => {
+                  studio.setSelectedPos(null);
+                  studio.setSelectedTunnelId(null);
+                }}
+              />
 
-          <ValidatorPanel
-            report={studio.validation}
-            onAutoBalance={studio.runAutoBalance}
-            onHighlightPositions={setHighlightPositions}
-          />
+              <ValidatorPanel
+                report={studio.validation}
+                onAutoBalance={studio.runAutoBalance}
+                onHighlightPositions={setHighlightPositions}
+              />
+            </>
+          )}
         </aside>
       </main>
 
@@ -114,6 +224,16 @@ export default function App() {
         onDeleteSaved={studio.removeSaved}
         onClose={() => setLevelsModalOpen(false)}
       />
+
+      {/* Victory / Game Over Modal */}
+      {isPlaying && playtest.gameState && (
+        <ResultOverlay
+          gameState={playtest.gameState}
+          onReplay={handleResetPlaytest}
+          onUndoRescue={playtest.handleUndo}
+          onBackToEdit={handleExitPlaytest}
+        />
+      )}
 
       {/* Toast Notification */}
       {studio.toast && (

@@ -60,7 +60,7 @@ function makeDefaultQueue(count: number, startColor: CarColor): CarColor[] {
   return Array.from({ length: count }, (_, i) => CAR_COLORS[(startIdx + i) % CAR_COLORS.length]);
 }
 
-export function useStudioStore() {
+export function useStudioStore(isPlaying = false) {
   const sampleLevels = useMemo(() => getSampleLevels(), []);
   const [savedLevels, setSavedLevels] = useState<LevelDefinition[]>(() => loadSavedLevels());
   const [level, setLevel] = useState<LevelDefinition>(() => cloneLevel(sampleLevels[0]));
@@ -393,8 +393,9 @@ export function useStudioStore() {
     [loadLevel, showToast],
   );
 
-  // Keyboard shortcuts for Edit Mode (Ctrl+Z / Ctrl+Y)
+  // Keyboard shortcuts for Edit Mode (Ctrl+Z / Ctrl+Y) — disabled while Playtesting
   useEffect(() => {
+    if (isPlaying) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -416,7 +417,7 @@ export function useStudioStore() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editorRedo, editorUndo]);
+  }, [editorRedo, editorUndo, isPlaying]);
 
   return {
     level,
