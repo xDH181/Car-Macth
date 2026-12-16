@@ -30,6 +30,13 @@ import {
   type LongTunnelBodyItem,
   type TunnelCarItem,
 } from '../engine';
+import {
+  deleteCloudLevel,
+  isCloudSyncEnabled,
+  loadLocalVisibilityMap,
+  syncLevelAndVisibility,
+  type LevelVisibilityMap,
+} from '../services/playtestRepository';
 
 export type EditorTool =
   | { kind: 'select' }
@@ -77,6 +84,10 @@ function makeDefaultLongBody(count: number, startColor: CarColor): LongTunnelBod
 export function useStudioStore(isPlaying = false) {
   const sampleLevels = useMemo(() => getSampleLevels(), []);
   const [savedLevels, setSavedLevels] = useState<LevelDefinition[]>(() => loadSavedLevels());
+  const [visibilityMap, setVisibilityMap] = useState<LevelVisibilityMap>(() =>
+    loadLocalVisibilityMap(),
+  );
+  const cloudEnabled = isCloudSyncEnabled();
   const [level, setLevel] = useState<LevelDefinition>(() => {
     const restored = loadLastActiveLevel();
     return restored ? cloneLevel(restored) : cloneLevel(sampleLevels[0]);
@@ -383,6 +394,30 @@ export function useStudioStore(isPlaying = false) {
     [loadLevel, savedLevels.length],
   );
 
+  const isLevelPublished = useCallback(
+    (levelId: string) => visibilityMap[levelId] !== false,
+    [visibilityMap],
+  );
+
+  const toggleLevelPublished = useCallback(
+    (target: LevelDefinition) => {
+      const nextPub = visibilityMap[target.id] === false;
+      setVisibilityMap((prev) => ({ ...prev, [target.id]: nextPub }));
+      void syncLevelAndVisibility(target, nextPub).then((res) => {
+        if (res.error) {
+          showToast(`Đã cập nhật local (lỗi sync Cloud: ${res.error})`, 'warn');
+        }
+      });
+      showToast(
+        nextPub
+          ? `Đã HIỆN "${target.name}" trên trang Người chơi (/#/play)`
+          : `Đã ẨN "${target.name}" khỏi trang Người chơi`,
+        'info',
+      );
+    },
+    [showToast, visibilityMap],
+  );
+
   const saveCurrentLevel = useCallback(() => {
     const toSave = cloneLevel(level);
     toSave.name = toSave.name.trim() || `Màn tùy chỉnh ${savedLevels.length + 1}`;
@@ -394,11 +429,19 @@ export function useStudioStore(isPlaying = false) {
       }
     }
     const updated = saveLevelToStorage(toSave);
+    const pub = visibilityMap[toSave.id] !== false;
     setLevel(toSave);
     setSavedLevels(updated);
     setHasUnsavedChanges(false);
+    void syncLevelAndVisibility(toSave, pub).then((res) => {
+      if (res.syncedToCloud) {
+        showToast(`Đã lưu & đồng bộ "${toSave.name}" lên Supabase Cloud!`, 'success');
+      } else if (res.error) {
+        showToast(`Đã lưu trên máy (chưa đồng bộ Cloud: ${res.error})`, 'warn');
+      }
+    });
     showToast(`Đã lưu "${toSave.name}" (${updated.length} màn đã lưu)!`, 'success');
-  }, [level, savedLevels.length, showToast]);
+  }, [level, savedLevels.length, showToast, visibilityMap]);
 
   const saveAsNewLevel = useCallback(
     (customName?: string) => {
@@ -410,6 +453,7 @@ export function useStudioStore(isPlaying = false) {
       setLevel(toSave);
       setSavedLevels(updated);
       setHasUnsavedChanges(false);
+      void syncLevelAndVisibility(toSave, true);
       showToast(`Đã lưu thành bản mới "${toSave.name}"!`, 'success');
     },
     [level, savedLevels.length, showToast],
@@ -435,6 +479,7 @@ export function useStudioStore(isPlaying = false) {
     (levelId: string) => {
       const updated = deleteSavedLevel(levelId);
       setSavedLevels(updated);
+      void deleteCloudLevel(levelId);
       showToast('Đã xóa màn chơi đã lưu.', 'info');
     },
     [showToast],
@@ -490,6 +535,9 @@ export function useStudioStore(isPlaying = false) {
     level,
     sampleLevels,
     savedLevels,
+    cloudEnabled,
+    isLevelPublished,
+    toggleLevelPublished,
     hasUnsavedChanges,
     validation,
     openCarKeys,

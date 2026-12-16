@@ -13,6 +13,7 @@
     "sprites:extract": "python scripts/extract_sprites.py"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "clsx": "^2.1.1",
     "gsap": "^3.12.5",
     "lucide-react": "^0.468.0",

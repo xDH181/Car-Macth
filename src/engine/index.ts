@@ -6,3 +6,4 @@ export * from './gameplay';
 export * from './boosters';
 export * from './storage';
 export * from './samples';
+export * from './telemetry';

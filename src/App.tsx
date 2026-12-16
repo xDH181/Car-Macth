@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, BarChart3 } from 'lucide-react';
 import { AssetSidebar } from './components/editor/AssetSidebar';
 import { CellInspector } from './components/editor/CellInspector';
 import { ValidatorPanel } from './components/editor/ValidatorPanel';
 import { TopBar } from './components/layout/TopBar';
 import { LevelManagerModal } from './components/modals/LevelManagerModal';
+import { PlayerPortal } from './components/player/PlayerPortal';
 import { PlaytestBoard } from './components/playtest/PlaytestBoard';
 import { PlaytestDock } from './components/playtest/PlaytestDock';
 import { PlaytestSidebar } from './components/playtest/PlaytestSidebar';
@@ -11,10 +13,53 @@ import { ResultOverlay } from './components/playtest/ResultOverlay';
 import { BoardGrid } from './components/stage/BoardGrid';
 import { DockAndBoosters } from './components/stage/DockAndBoosters';
 import type { LevelDefinition } from './engine';
+import { buildRouteUrl, useHashRoute } from './hooks/useHashRoute';
+import { fetchPlayAttempts, isCloudSyncEnabled } from './services/playtestRepository';
 import { usePlaytestController } from './state/usePlaytestController';
 import { useStudioStore } from './state/useStudioStore';
 
-export default function App() {
+function DashboardPlaceholder({ onBackToEditor }: { onBackToEditor: () => void }) {
+  const [count, setCount] = useState<number | null>(null);
+  const cloud = isCloudSyncEnabled();
+
+  useEffect(() => {
+    void fetchPlayAttempts().then((res) => setCount(res.attempts.length));
+  }, []);
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-studio-bg p-6 text-slate-100">
+      <div className="w-full max-w-lg space-y-5 rounded-3xl border border-studio-border bg-studio-panel p-7 text-center shadow-2xl">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40">
+          <BarChart3 className="h-7 w-7" />
+        </div>
+        <h1 className="font-display text-2xl font-bold text-white">
+          Analytics Dashboard (/#/dashboard)
+        </h1>
+        <p className="text-sm leading-relaxed text-slate-300">
+          Dữ liệu chơi thử đang được ghi nhận tự động ({cloud ? 'Supabase Cloud' : 'Local Demo Mode'}).
+          Hiện đã ghi nhận <strong className="text-sky-300 tabular-nums">{count ?? '...'}</strong> lượt chơi thử.
+          Toàn bộ biểu đồ phân tích độ khó, bảng theo người chơi, bộ lọc &amp; Export CSV sẽ được mở khóa ở <strong>Gate 7</strong>!
+        </p>
+        <button
+          type="button"
+          onClick={onBackToEditor}
+          className="inline-flex h-11 items-center gap-2 rounded-xl bg-sky-500 px-5 font-display text-sm font-bold text-slate-950 hover:bg-sky-400"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Quay lại Level Designer</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditorStudio({
+  onOpenPlayerPortal,
+  onOpenDashboard,
+}: {
+  onOpenPlayerPortal: () => void;
+  onOpenDashboard: () => void;
+}) {
   const [mode, setMode] = useState<'edit' | 'play'>('edit');
   const isPlaying = mode === 'play';
 
@@ -55,6 +100,16 @@ export default function App() {
     },
     [playtest, studio],
   );
+
+  const handleCopyPlayLink = useCallback(async () => {
+    const playUrl = buildRouteUrl('play');
+    try {
+      await navigator.clipboard.writeText(playUrl);
+      studio.showToast(`Đã copy link người chơi: ${playUrl}`, 'success');
+    } catch {
+      studio.showToast(`Link người chơi: ${playUrl}`, 'info');
+    }
+  }, [studio]);
 
   // Playtest keyboard shortcuts: Esc (Edit), R (Reset), Ctrl+Z (Booster Undo)
   useEffect(() => {
@@ -106,11 +161,13 @@ export default function App() {
         onStartPlaytest={handleEnterPlaytest}
         onStopPlaytest={handleExitPlaytest}
         onResetPlaytest={handleResetPlaytest}
+        onOpenPlayerPortal={onOpenPlayerPortal}
+        onOpenDashboard={onOpenDashboard}
+        onCopyPlayLink={() => void handleCopyPlayLink()}
       />
 
       {/* Main 2-column Whiteboard Studio Workspace */}
       <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_380px]">
-        {/* LEFT / CENTER: Playfield Stage (Edit OR Live Playtest) */}
         <section className="flex flex-col items-center justify-start gap-3">
           <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-panel/80 px-4 py-2 text-xs">
             <div className="flex items-center gap-2">
@@ -174,7 +231,6 @@ export default function App() {
           )}
         </section>
 
-        {/* RIGHT SIDEBAR: Asset Palette (Edit) OR Live Playtest HUD (Play) */}
         <aside className="flex flex-col gap-4">
           {isPlaying && playtest.gameState ? (
             <PlaytestSidebar
@@ -218,12 +274,13 @@ export default function App() {
         </aside>
       </main>
 
-      {/* Level Manager & JSON Modal */}
       <LevelManagerModal
         open={levelsModalOpen}
         currentLevelId={studio.level.id}
         sampleLevels={studio.sampleLevels}
         savedLevels={studio.savedLevels}
+        isLevelPublished={studio.isLevelPublished}
+        onTogglePublished={studio.toggleLevelPublished}
         exportJsonText={studio.exportJsonText}
         onImportJson={studio.importJsonText}
         onSelectLevel={studio.loadLevel}
@@ -233,7 +290,6 @@ export default function App() {
         onClose={() => setLevelsModalOpen(false)}
       />
 
-      {/* Victory / Game Over Modal */}
       {isPlaying && playtest.gameState && (
         <ResultOverlay
           gameState={playtest.gameState}
@@ -243,7 +299,6 @@ export default function App() {
         />
       )}
 
-      {/* Toast Notification */}
       {studio.toast && (
         <div
           role="status"
@@ -261,5 +316,22 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function App() {
+  const [route, navigate] = useHashRoute();
+
+  if (route === 'play') {
+    return <PlayerPortal />;
+  }
+  if (route === 'dashboard') {
+    return <DashboardPlaceholder onBackToEditor={() => navigate('editor')} />;
+  }
+  return (
+    <EditorStudio
+      onOpenPlayerPortal={() => navigate('play')}
+      onOpenDashboard={() => navigate('dashboard')}
+    />
   );
 }

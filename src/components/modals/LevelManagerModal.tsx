@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FilePlus2,
   FolderKanban,
   Save,
@@ -16,6 +18,8 @@ interface LevelManagerModalProps {
   currentLevelId: string;
   sampleLevels: LevelDefinition[];
   savedLevels: LevelDefinition[];
+  isLevelPublished: (levelId: string) => boolean;
+  onTogglePublished: (level: LevelDefinition) => void;
   exportJsonText: () => string;
   onImportJson: (raw: string) => { ok: boolean; error?: string };
   onSelectLevel: (level: LevelDefinition, message?: string) => void;
@@ -30,6 +34,8 @@ export function LevelManagerModal({
   currentLevelId,
   sampleLevels,
   savedLevels,
+  isLevelPublished,
+  onTogglePublished,
   exportJsonText,
   onImportJson,
   onSelectLevel,
@@ -232,6 +238,32 @@ export function LevelManagerModal({
                           </button>
                           <button
                             type="button"
+                            title={
+                              isLevelPublished(lvl.id)
+                                ? 'Đang HIỆN với người chơi — bấm để ẩn'
+                                : 'Đang ẨN với người chơi — bấm để hiện'
+                            }
+                            onClick={() => onTogglePublished(lvl)}
+                            className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                              isLevelPublished(lvl.id)
+                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                : 'border-studio-border bg-studio-bg text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {isLevelPublished(lvl.id) ? (
+                              <>
+                                <Eye className="h-3.5 w-3.5" />
+                                <span>Hiện</span>
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" />
+                                <span>Ẩn</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             title="Xóa màn chơi này"
                             onClick={() => onDeleteSaved(lvl.id)}
                             className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
@@ -253,30 +285,52 @@ export function LevelManagerModal({
                   {sampleLevels.map((lvl) => {
                     const rep = safeSummary(lvl);
                     const active = lvl.id === currentLevelId;
+                    const pub = isLevelPublished(lvl.id);
                     return (
-                      <button
+                      <div
                         key={lvl.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
-                          onClose();
-                        }}
-                        className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition ${
+                        className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
                           active
                             ? 'border-sky-400 bg-sky-500/15'
                             : 'border-studio-border bg-studio-elevated hover:border-slate-500'
                         }`}
                       >
-                        <div className="font-display text-sm font-bold text-white">
-                          {lvl.name}
-                        </div>
-                        <div className="text-xs text-slate-300 tabular-nums">
-                          {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
-                          {lvl.lockedTunnels.length > 0
-                            ? `${lvl.lockedTunnels.length} hầm dài khóa`
-                            : 'Sẵn sàng chơi'}
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
+                            onClose();
+                          }}
+                          className="flex flex-1 flex-col items-start gap-1 text-left"
+                        >
+                          <div className="font-display text-sm font-bold text-white">
+                            {lvl.name}
+                          </div>
+                          <div className="text-xs text-slate-300 tabular-nums">
+                            {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
+                            {lvl.lockedTunnels.length > 0
+                              ? `${lvl.lockedTunnels.length} hầm dài khóa`
+                              : 'Sẵn sàng chơi'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          title={
+                            pub
+                              ? 'Đang HIỆN với người chơi — bấm để ẩn'
+                              : 'Đang ẨN với người chơi — bấm để hiện'
+                          }
+                          onClick={() => onTogglePublished(lvl)}
+                          className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition ${
+                            pub
+                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                              : 'border-studio-border bg-studio-bg text-slate-400'
+                          }`}
+                        >
+                          {pub ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                          <span>{pub ? 'Hiện' : 'Ẩn'}</span>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

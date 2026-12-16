@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   Check,
   CheckCircle2,
   CopyPlus,
@@ -12,6 +13,7 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Share2,
   Undo2,
   XCircle,
 } from 'lucide-react';
@@ -42,6 +44,9 @@ interface TopBarProps {
   onStartPlaytest: () => void;
   onStopPlaytest: () => void;
   onResetPlaytest: () => void;
+  onOpenPlayerPortal: () => void;
+  onOpenDashboard: () => void;
+  onCopyPlayLink: () => void;
 }
 
 export function TopBar({
@@ -64,6 +69,9 @@ export function TopBar({
   onStartPlaytest,
   onStopPlaytest,
   onResetPlaytest,
+  onOpenPlayerPortal,
+  onOpenDashboard,
+  onCopyPlayLink,
 }: TopBarProps) {
   const errCount = validation.issues.filter((i) => i.severity === 'error').length;
   const [rowsDraft, setRowsDraft] = useState(String(level.rows));
@@ -146,6 +154,35 @@ export function TopBar({
                   </span>
                 )}
               </button>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onOpenPlayerPortal}
+                  title="Mở trang Người chơi thử (/#/play)"
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-500/15 px-2.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25"
+                >
+                  <span>Trang Người chơi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onCopyPlayLink}
+                  title="Copy đường link /#/play gửi cho người khác chơi thử"
+                  aria-label="Copy link trang người chơi"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-400/40 bg-indigo-500/15 text-indigo-200 transition hover:bg-indigo-500/25"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenDashboard}
+                  title="Mở Analytics Dashboard xem thống kê người chơi (/#/dashboard)"
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                  <span>Dashboard</span>
+                </button>
+              </div>
             </>
           )}
         </div>

@@ -1,0 +1,730 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  HardDrive,
+  LogOut,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  UserRound,
+  XOctagon,
+} from 'lucide-react';
+import { getCarSpriteUrl } from '../../assets/spriteCatalog';
+import {
+  computeNextAttemptNumber,
+  computePlayerLevelStats,
+  countRemainingCars,
+  createGameState,
+  emptyBoosters,
+  formatDuration,
+  getOpenCarPositions,
+  normalizePlayerName,
+  pickCar,
+  pickFromHoldingBay,
+  sumBoosters,
+  useMagnet,
+  usePushOut,
+  useShuffle,
+  useUndo,
+  validateLevel,
+  type ActionResult,
+  type AttemptOutcome,
+  type BoosterUsageCounts,
+  type GameState,
+  type GridPos,
+  type LevelDefinition,
+  type PlayAttemptRecord,
+} from '../../engine';
+import {
+  fetchLevelsCatalog,
+  fetchPlayAttempts,
+  isCloudSyncEnabled,
+  loadRememberedPlayerName,
+  recordPlayAttempt,
+  saveRememberedPlayerName,
+  type PlayableLevelEntry,
+} from '../../services/playtestRepository';
+import type { EventBurst } from '../../state/usePlaytestController';
+import { PlaytestBoard } from '../playtest/PlaytestBoard';
+import { PlaytestDock } from '../playtest/PlaytestDock';
+
+export function PlayerPortal() {
+  const [playerName, setPlayerName] = useState<string>(() => loadRememberedPlayerName());
+  const [nameInput, setNameInput] = useState<string>(() => loadRememberedPlayerName());
+  const [nameConfirmed, setNameConfirmed] = useState<boolean>(false);
+
+  const [entries, setEntries] = useState<PlayableLevelEntry[]>([]);
+  const [attempts, setAttempts] = useState<PlayAttemptRecord[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [dataSource, setDataSource] = useState<'cloud' | 'local'>(() =>
+    isCloudSyncEnabled() ? 'cloud' : 'local',
+  );
+
+  // Active play session state
+  const [activeEntry, setActiveEntry] = useState<PlayableLevelEntry | null>(null);
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const [lastBurst, setLastBurst] = useState<EventBurst | null>(null);
+  const [shakePos, setShakePos] = useState<{ pos: GridPos; seq: number } | null>(null);
+  const [attemptNumber, setAttemptNumber] = useState<number>(1);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [boostersUsed, setBoostersUsed] = useState<BoosterUsageCounts>(() => emptyBoosters());
+  const [toast, setToast] = useState<string | null>(null);
+  const [lastRecordedSummary, setLastRecordedSummary] = useState<{
+    durationSeconds: number;
+    movesCount: number;
+    totalBoostersUsed: number;
+    syncedToCloud: boolean;
+  } | null>(null);
+
+  const attemptLoggedRef = useRef<boolean>(false);
+  const startedAtMsRef = useRef<number>(Date.now());
+  const boostersUsedRef = useRef<BoosterUsageCounts>(emptyBoosters());
+  boostersUsedRef.current = boostersUsed;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    const [catalogRes, attemptsRes] = await Promise.all([
+      fetchLevelsCatalog(true),
+      fetchPlayAttempts(),
+    ]);
+    setEntries(catalogRes.entries);
+    setAttempts(attemptsRes.attempts);
+    setDataSource(catalogRes.source === 'cloud' && attemptsRes.source === 'cloud' ? 'cloud' : 'local');
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  // Live 1-second timer while playing
+  useEffect(() => {
+    if (!gameState || gameState.status !== 'playing') return;
+    const interval = window.setInterval(() => {
+      const secs = Math.max(0, Math.floor((Date.now() - startedAtMsRef.current) / 1000));
+      setElapsedSeconds(secs);
+    }, 500);
+    return () => window.clearInterval(interval);
+  }, [gameState]);
+
+  const persistAttempt = useCallback(
+    async (
+      outcome: AttemptOutcome,
+      snapshotState: GameState,
+      currentAttemptNum: number,
+      usedBoosters: BoosterUsageCounts,
+    ) => {
+      if (attemptLoggedRef.current) return;
+      attemptLoggedRef.current = true;
+      const durationSeconds = Math.max(
+        1,
+        Math.round((Date.now() - startedAtMsRef.current) / 1000),
+      );
+      setElapsedSeconds(durationSeconds);
+
+      const res = await recordPlayAttempt({
+        playerName,
+        levelId: snapshotState.levelId,
+        levelName: snapshotState.levelName,
+        attemptNumber: currentAttemptNum,
+        outcome,
+        durationSeconds,
+        movesCount: snapshotState.moveCount,
+        boosters: { ...usedBoosters },
+      });
+
+      setAttempts((prev) => [res.record, ...prev]);
+      setLastRecordedSummary({
+        durationSeconds,
+        movesCount: snapshotState.moveCount,
+        totalBoostersUsed: sumBoosters(usedBoosters),
+        syncedToCloud: res.syncedToCloud,
+      });
+    },
+    [playerName],
+  );
+
+  const launchLevel = useCallback(
+    (entry: PlayableLevelEntry, latestAttempts?: PlayAttemptRecord[]) => {
+      const pool = latestAttempts ?? attempts;
+      const nextNum = computeNextAttemptNumber(pool, playerName, entry.level.id);
+      const initial = createGameState({
+        ...entry.level,
+        boosters: { ...entry.level.boosters, unlimitedInPlaytest: false },
+      });
+      attemptLoggedRef.current = false;
+      startedAtMsRef.current = Date.now();
+      setActiveEntry(entry);
+      setGameState(initial);
+      setLastBurst(null);
+      setShakePos(null);
+      setAttemptNumber(nextNum);
+      setElapsedSeconds(0);
+      setBoostersUsed(emptyBoosters());
+      setLastRecordedSummary(null);
+    },
+    [attempts, playerName],
+  );
+
+  const handleRestartLevel = useCallback(async () => {
+    if (!activeEntry || !gameState) return;
+    let nextPool = attempts;
+    if (gameState.status === 'playing' && gameState.moveCount > 0 && !attemptLoggedRef.current) {
+      attemptLoggedRef.current = true;
+      const durationSeconds = Math.max(
+        1,
+        Math.round((Date.now() - startedAtMsRef.current) / 1000),
+      );
+      const res = await recordPlayAttempt({
+        playerName,
+        levelId: gameState.levelId,
+        levelName: gameState.levelName,
+        attemptNumber,
+        outcome: 'abandoned',
+        durationSeconds,
+        movesCount: gameState.moveCount,
+        boosters: { ...boostersUsedRef.current },
+      });
+      nextPool = [res.record, ...attempts];
+      setAttempts(nextPool);
+    }
+    launchLevel(activeEntry, nextPool);
+  }, [activeEntry, attemptNumber, attempts, gameState, launchLevel, playerName]);
+
+  const handleExitToSelect = useCallback(async () => {
+    if (gameState && gameState.status === 'playing' && gameState.moveCount > 0 && !attemptLoggedRef.current) {
+      await persistAttempt('abandoned', gameState, attemptNumber, boostersUsedRef.current);
+    }
+    setActiveEntry(null);
+    setGameState(null);
+    setLastBurst(null);
+    setLastRecordedSummary(null);
+  }, [attemptNumber, gameState, persistAttempt]);
+
+  const commitAction = useCallback(
+    (
+      res: ActionResult,
+      options?: { fallbackPos?: GridPos; boosterKind?: keyof BoosterUsageCounts },
+    ) => {
+      if (!res.changed) {
+        if (options?.fallbackPos) {
+          setShakePos({ pos: options.fallbackPos, seq: Date.now() });
+        }
+        if (res.error) showToast(res.error);
+        return;
+      }
+
+      let nextBoosters = boostersUsedRef.current;
+      if (options?.boosterKind) {
+        nextBoosters = {
+          ...boostersUsedRef.current,
+          [options.boosterKind]: boostersUsedRef.current[options.boosterKind] + 1,
+        };
+        setBoostersUsed(nextBoosters);
+      }
+
+      setGameState(res.state);
+      if (res.events.length > 0) {
+        setLastBurst({ id: Date.now() + Math.random(), events: res.events });
+      }
+
+      if (res.state.status === 'won') {
+        void persistAttempt('won', res.state, attemptNumber, nextBoosters);
+      } else if (res.state.status === 'lost') {
+        void persistAttempt('lost', res.state, attemptNumber, nextBoosters);
+      }
+    },
+    [attemptNumber, persistAttempt, showToast],
+  );
+
+  const openCarKeys = useMemo(() => {
+    if (!gameState) return new Set<string>();
+    return getOpenCarPositions(
+      gameState.rows,
+      gameState.cols,
+      gameState.cells,
+      gameState.lockedTunnels,
+    );
+  }, [gameState]);
+
+  const remainingCars = useMemo(() => {
+    if (!gameState) return 0;
+    return countRemainingCars(gameState);
+  }, [gameState]);
+
+  // Helper to get next published level for "Màn tiếp theo"
+  const nextEntry = useMemo(() => {
+    if (!activeEntry) return null;
+    const idx = entries.findIndex((e) => e.level.id === activeEntry.level.id);
+    if (idx === -1 || idx + 1 >= entries.length) return null;
+    return entries[idx + 1];
+  }, [activeEntry, entries]);
+
+  // -------------------------------------------------------------------------
+  // SCREEN 1: PLAYER NAME ENTRY GATE
+  // -------------------------------------------------------------------------
+  if (!nameConfirmed) {
+    const clean = normalizePlayerName(nameInput);
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-studio-bg px-4 py-8 text-slate-50">
+        <div className="w-full max-w-md space-y-6 rounded-3xl border border-studio-border bg-studio-panel p-7 shadow-2xl">
+          <div className="flex flex-col items-center gap-3 text-center">
+            <div className="flex items-center justify-center gap-3">
+              <img
+                src={getCarSpriteUrl('red', 'front-open')}
+                alt=""
+                className="h-14 w-14 object-contain drop-shadow"
+              />
+              <img
+                src={getCarSpriteUrl('yellow', 'front-open')}
+                alt=""
+                className="h-16 w-16 -translate-y-1 object-contain drop-shadow-lg"
+              />
+              <img
+                src={getCarSpriteUrl('blue', 'front-open')}
+                alt=""
+                className="h-14 w-14 object-contain drop-shadow"
+              />
+            </div>
+
+            <div>
+              <h1 className="font-display text-2xl font-extrabold text-white">
+                CarMatch Playtest
+              </h1>
+              <p className="mt-1 text-sm text-slate-300">
+                Nhập tên của bạn để bắt đầu chọn màn và trải nghiệm thử thách!
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!clean) return;
+              setPlayerName(clean);
+              saveRememberedPlayerName(clean);
+              setNameConfirmed(true);
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <label
+                htmlFor="player-name-input"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-300"
+              >
+                Tên người chơi
+              </label>
+              <div className="relative">
+                <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  id="player-name-input"
+                  type="text"
+                  autoFocus
+                  maxLength={40}
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  placeholder="Nhập tên của bạn (VD: Minh, Lan, Huy)..."
+                  className="h-12 w-full rounded-xl border border-studio-border bg-studio-bg pl-10 pr-4 text-sm font-semibold text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/30"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!clean}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-base font-extrabold text-slate-950 shadow-[0_4px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              <span>Vào bảng chọn màn</span>
+            </button>
+          </form>
+
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+            {dataSource === 'cloud' ? (
+              <>
+                <Cloud className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Đã kết nối Supabase Cloud · Kết quả sẽ tự động đồng bộ</span>
+              </>
+            ) : (
+              <>
+                <HardDrive className="h-3.5 w-3.5 text-sky-400" />
+                <span>Chế độ Local · Kết quả lưu trên trình duyệt này</span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // SCREEN 2: LEVEL SELECT BOARD
+  // -------------------------------------------------------------------------
+  if (!activeEntry || !gameState) {
+    const clearedCount = entries.filter(
+      (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
+    ).length;
+
+    return (
+      <div className="min-h-screen bg-studio-bg text-slate-50">
+        <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 font-display text-lg font-extrabold text-slate-950 shadow">
+                C
+              </div>
+              <div>
+                <h1 className="font-display text-base font-bold text-white">
+                  CarMatch — Chọn màn chơi
+                </h1>
+                <p className="text-xs text-slate-300">
+                  Xin chào, <strong className="text-sky-300">{playerName}</strong> · Đã vượt qua{' '}
+                  <strong className="tabular-nums text-emerald-300">
+                    {clearedCount}/{entries.length}
+                  </strong>{' '}
+                  màn
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setNameConfirmed(false);
+                setNameInput(playerName);
+              }}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-semibold text-slate-200 transition hover:border-sky-400/60"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Đổi người chơi</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+          {loading ? (
+            <div className="rounded-2xl border border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
+              Đang tải danh sách màn chơi...
+            </div>
+          ) : entries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
+              Hiện chưa có màn chơi nào được bật hiển thị.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {entries.map((entry) => {
+                const lvl: LevelDefinition = entry.level;
+                const rep = validateLevel(lvl);
+                const stats = computePlayerLevelStats(attempts, playerName, lvl.id);
+                const hasBlindBox = lvl.cells.some((row) =>
+                  row.some((c) => c.kind === 'blind_box'),
+                );
+                const hasSingleTunnel = lvl.cells.some((row) =>
+                  row.some((c) => c.kind === 'single_tunnel'),
+                );
+
+                return (
+                  <div
+                    key={lvl.id}
+                    className={`flex flex-col justify-between gap-4 rounded-2xl border p-4 shadow-lg transition hover:-translate-y-0.5 ${
+                      stats.wins > 0
+                        ? 'border-emerald-400/45 bg-studio-panel'
+                        : 'border-studio-border bg-studio-panel hover:border-sky-400/50'
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            entry.isSample
+                              ? 'bg-slate-700/80 text-slate-200'
+                              : 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
+                          }`}
+                        >
+                          {entry.isSample ? 'Màn mẫu' : 'Màn thiết kế'}
+                        </span>
+                        {stats.wins > 0 ? (
+                          <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Đã qua</span>
+                          </span>
+                        ) : stats.attempts > 0 ? (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
+                            Đã thử {stats.attempts} lần
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Chưa chơi</span>
+                        )}
+                      </div>
+
+                      <div>
+                        <h2 className="font-display text-lg font-bold text-white">
+                          {lvl.name}
+                        </h2>
+                        <p className="mt-0.5 text-xs text-slate-300 tabular-nums">
+                          Lưới {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                        {hasBlindBox && (
+                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-200">
+                            Hộp mù ?
+                          </span>
+                        )}
+                        {hasSingleTunnel && (
+                          <span className="rounded-md bg-purple-500/20 px-2 py-0.5 text-purple-200">
+                            Hầm đơn
+                          </span>
+                        )}
+                        {lvl.lockedTunnels.length > 0 && (
+                          <span className="rounded-md bg-rose-500/20 px-2 py-0.5 text-rose-200">
+                            {lvl.lockedTunnels.length} Hầm khóa
+                          </span>
+                        )}
+                      </div>
+
+                      {stats.attempts > 0 && (
+                        <div className="rounded-xl bg-studio-bg/70 px-3 py-2 text-[11px] text-slate-300 tabular-nums">
+                          Thắng: <strong className="text-emerald-300">{stats.wins}</strong> · Thua:{' '}
+                          <strong className="text-rose-300">{stats.losses}</strong>
+                          {stats.bestWinSeconds !== null && (
+                            <>
+                              {' '}
+                              · Kỷ lục:{' '}
+                              <strong className="text-sky-300">
+                                {formatDuration(stats.bestWinSeconds)}
+                              </strong>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => launchLevel(entry)}
+                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow-[0_3px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>{stats.wins > 0 ? 'Chơi lại' : 'Chơi ngay'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // SCREEN 3: ACTIVE PLAYER GAMEPLAY WITH LIVE TIMER & TELEMETRY
+  // -------------------------------------------------------------------------
+  const pct =
+    gameState.totalInitialCars > 0
+      ? Math.round((gameState.clearedCars / gameState.totalInitialCars) * 100)
+      : 100;
+  const totalBoostersThisTry = sumBoosters(boostersUsed);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-studio-bg text-slate-50">
+      {/* Clean Distraction-Free Player Header (NO Editor or Dashboard links!) */}
+      <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleExitToSelect()}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-bold text-slate-100 hover:border-sky-400"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Chọn màn</span>
+            </button>
+            <div>
+              <div className="font-display text-sm font-bold text-white">
+                {gameState.levelName}
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                Người chơi: <strong className="text-sky-300">{playerName}</strong> · Lần thử #
+                {attemptNumber}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-xs font-bold text-sky-200 tabular-nums">
+              <Clock className="h-3.5 w-3.5 text-sky-400" />
+              <span>{formatDuration(elapsedSeconds)}</span>
+            </div>
+            <div className="hidden items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-xs font-semibold text-amber-200 tabular-nums sm:flex">
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+              <span>Trợ giúp: {totalBoostersThisTry}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleRestartLevel()}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-bold text-white hover:border-sky-400"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-sky-300" />
+              <span>Chơi lại</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Playfield */}
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-3 px-4 py-5">
+        {/* Compact Progress Bar */}
+        <div className="w-full max-w-[540px] space-y-1.5 rounded-xl border border-studio-border bg-studio-panel/90 px-4 py-2.5">
+          <div className="flex items-center justify-between text-xs text-slate-300 tabular-nums">
+            <span>
+              Tiến độ: <strong className="text-white">{gameState.clearedCars}</strong> /{' '}
+              {gameState.totalInitialCars} xe (còn {remainingCars})
+            </span>
+            <span className="font-bold text-emerald-300">{pct}%</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-studio-bg">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex w-full flex-col items-center">
+          <PlaytestBoard
+            gameState={gameState}
+            openCarKeys={openCarKeys}
+            lastBurst={lastBurst}
+            shakePos={shakePos}
+            onPickCar={(pos) => commitAction(pickCar(gameState, pos), { fallbackPos: pos })}
+          />
+          <PlaytestDock
+            gameState={gameState}
+            lastBurst={lastBurst}
+            onPickHoldingCar={(carId) => commitAction(pickFromHoldingBay(gameState, carId))}
+            onUndo={() => commitAction(useUndo(gameState), { boosterKind: 'undo' })}
+            onShuffle={() => commitAction(useShuffle(gameState), { boosterKind: 'shuffle' })}
+            onPushOut={() => commitAction(usePushOut(gameState), { boosterKind: 'pushOut' })}
+            onMagnet={() => commitAction(useMagnet(gameState), { boosterKind: 'magnet' })}
+          />
+        </div>
+      </main>
+
+      {/* Player Result Overlay (Win / Loss + Recorded Telemetry Summary) */}
+      {gameState.status !== 'playing' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm space-y-5 rounded-3xl border border-studio-border bg-studio-panel p-6 text-center shadow-2xl">
+            <div
+              className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
+                gameState.status === 'won'
+                  ? 'bg-emerald-500/20 text-emerald-300 ring-2 ring-emerald-400/50'
+                  : 'bg-rose-500/20 text-rose-300 ring-2 ring-rose-400/50'
+              }`}
+            >
+              {gameState.status === 'won' ? (
+                <Trophy className="h-9 w-9" />
+              ) : (
+                <XOctagon className="h-9 w-9" />
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <h2 className="font-display text-2xl font-extrabold text-white">
+                {gameState.status === 'won' ? 'Vượt màn thành công!' : 'Chưa vượt qua!'}
+              </h2>
+              <p className="text-xs text-slate-300">
+                {gameState.status === 'won'
+                  ? `Tuyệt vời ${playerName}! Kết quả đã được ghi nhận.`
+                  : gameState.lossReason === 'dock_full'
+                    ? 'Hàng chờ 7 ô đã đầy. Thử lại lần nữa nhé!'
+                    : 'Không còn nước đi hợp lệ. Thử lại nhé!'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-studio-border bg-studio-bg p-3 text-center tabular-nums">
+              <div>
+                <div className="text-[10px] text-slate-400">Thời gian</div>
+                <div className="font-display text-base font-bold text-sky-300">
+                  {formatDuration(lastRecordedSummary?.durationSeconds ?? elapsedSeconds)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">Số bước</div>
+                <div className="font-display text-base font-bold text-white">
+                  {lastRecordedSummary?.movesCount ?? gameState.moveCount}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-400">Trợ giúp</div>
+                <div className="font-display text-base font-bold text-amber-300">
+                  {lastRecordedSummary?.totalBoostersUsed ?? totalBoostersThisTry}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              {gameState.status === 'won' && nextEntry && (
+                <button
+                  type="button"
+                  onClick={() => launchLevel(nextEntry)}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow hover:brightness-105"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Màn tiếp theo: {nextEntry.level.name}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => launchLevel(activeEntry)}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-sky-500 font-display text-sm font-bold text-slate-950 shadow hover:bg-sky-400"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Chơi lại (Lần thử #{attemptNumber + 1})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExitToSelect()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-studio-border bg-studio-elevated font-display text-sm font-bold text-white hover:border-sky-400"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Về bảng chọn màn</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-amber-400/50 bg-amber-950/90 px-4 py-2.5 text-xs font-semibold text-amber-100 shadow-2xl"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,342 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  getSampleLevels,
+  loadSavedLevels,
+  parseLevelJson,
+  sumBoosters,
+  type LevelDefinition,
+  type NewPlayAttemptInput,
+  type PlayAttemptRecord,
+} from '../engine';
+
+export const VISIBILITY_STORAGE_KEY = 'carmatch_demo_level_visibility_v1';
+export const ATTEMPTS_STORAGE_KEY = 'carmatch_demo_play_attempts_v1';
+export const PLAYER_NAME_STORAGE_KEY = 'carmatch_demo_player_name_v1';
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
+const SUPABASE_ANON_KEY =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+
+let cachedClient: SupabaseClient | null = null;
+
+export function isCloudSyncEnabled(): boolean {
+  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+}
+
+function getSupabase(): SupabaseClient | null {
+  if (!isCloudSyncEnabled()) return null;
+  if (!cachedClient) {
+    cachedClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  }
+  return cachedClient;
+}
+
+export type LevelVisibilityMap = Record<string, boolean>;
+
+export function loadLocalVisibilityMap(): LevelVisibilityMap {
+  try {
+    const raw = window.localStorage.getItem(VISIBILITY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as LevelVisibilityMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalVisibilityMap(map: LevelVisibilityMap): void {
+  try {
+    window.localStorage.setItem(VISIBILITY_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota issues
+  }
+}
+
+export function loadLocalAttempts(): PlayAttemptRecord[] {
+  try {
+    const raw = window.localStorage.getItem(ATTEMPTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PlayAttemptRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalAttempts(attempts: PlayAttemptRecord[]): void {
+  try {
+    window.localStorage.setItem(ATTEMPTS_STORAGE_KEY, JSON.stringify(attempts));
+  } catch {
+    // ignore quota issues
+  }
+}
+
+export function loadRememberedPlayerName(): string {
+  try {
+    return window.localStorage.getItem(PLAYER_NAME_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveRememberedPlayerName(name: string): void {
+  try {
+    window.localStorage.setItem(PLAYER_NAME_STORAGE_KEY, name.trim());
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Syncs a saved/sample level and its visibility flag (`isPublished`) to Supabase
+ * when Cloud Sync is configured, and updates local visibility map.
+ */
+export async function syncLevelAndVisibility(
+  level: LevelDefinition,
+  isPublished: boolean,
+): Promise<{ syncedToCloud: boolean; error?: string }> {
+  const vis = loadLocalVisibilityMap();
+  vis[level.id] = isPublished;
+  saveLocalVisibilityMap(vis);
+
+  const client = getSupabase();
+  if (!client) return { syncedToCloud: false };
+
+  const { error } = await client.from('car_match_levels').upsert(
+    {
+      id: level.id,
+      name: level.name,
+      is_published: isPublished,
+      is_sample: level.id.startsWith('sample-'),
+      definition: level,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' },
+  );
+
+  if (error) {
+    return { syncedToCloud: false, error: error.message };
+  }
+  return { syncedToCloud: true };
+}
+
+export async function deleteCloudLevel(levelId: string): Promise<void> {
+  const vis = loadLocalVisibilityMap();
+  delete vis[levelId];
+  saveLocalVisibilityMap(vis);
+
+  const client = getSupabase();
+  if (!client) return;
+  await client.from('car_match_levels').delete().eq('id', levelId);
+}
+
+export interface PlayableLevelEntry {
+  level: LevelDefinition;
+  isSample: boolean;
+  isPublished: boolean;
+}
+
+/**
+ * Loads the complete list of levels + their visibility flags (merging Cloud Supabase
+ * rows with built-in samples & local saved levels).
+ * When `onlyPublished` is true (used on `/#/play`), hidden levels are excluded.
+ */
+export async function fetchLevelsCatalog(
+  onlyPublished: boolean,
+): Promise<{ entries: PlayableLevelEntry[]; source: 'cloud' | 'local'; error?: string }> {
+  const samples = getSampleLevels();
+  const localVis = loadLocalVisibilityMap();
+  const client = getSupabase();
+
+  if (client) {
+    const { data, error } = await client
+      .from('car_match_levels')
+      .select('id, is_published, is_sample, definition, updated_at')
+      .order('updated_at', { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      const cloudVis: LevelVisibilityMap = {};
+      const customEntries: PlayableLevelEntry[] = [];
+      const seenIds = new Set<string>();
+
+      for (const row of data) {
+        const id = String(row.id);
+        const pub = row.is_published !== false;
+        cloudVis[id] = pub;
+
+        if (!id.startsWith('sample-')) {
+          const parsed = parseLevelJson(JSON.stringify(row.definition));
+          if (parsed.ok) {
+            seenIds.add(id);
+            customEntries.push({
+              level: parsed.level,
+              isSample: false,
+              isPublished: pub,
+            });
+          }
+        }
+      }
+
+      // Merge local saved levels that haven't been synced yet (only in Editor view)
+      if (!onlyPublished) {
+        for (const localLvl of loadSavedLevels()) {
+          if (!seenIds.has(localLvl.id)) {
+            customEntries.push({
+              level: localLvl,
+              isSample: false,
+              isPublished: localVis[localLvl.id] !== false,
+            });
+          }
+        }
+      }
+
+      const sampleEntries: PlayableLevelEntry[] = samples.map((lvl) => ({
+        level: lvl,
+        isSample: true,
+        isPublished: cloudVis[lvl.id] !== undefined ? cloudVis[lvl.id] : localVis[lvl.id] !== false,
+      }));
+
+      const merged = [...customEntries, ...sampleEntries];
+      return {
+        entries: onlyPublished ? merged.filter((e) => e.isPublished) : merged,
+        source: 'cloud',
+      };
+    }
+
+    // Cloud failed -> graceful fallback to local
+    const fallback = buildLocalCatalog(samples, localVis, onlyPublished);
+    return { entries: fallback, source: 'local', error: error?.message };
+  }
+
+  return {
+    entries: buildLocalCatalog(samples, localVis, onlyPublished),
+    source: 'local',
+  };
+}
+
+function buildLocalCatalog(
+  samples: LevelDefinition[],
+  vis: LevelVisibilityMap,
+  onlyPublished: boolean,
+): PlayableLevelEntry[] {
+  const saved = loadSavedLevels();
+  const customEntries: PlayableLevelEntry[] = saved.map((lvl) => ({
+    level: lvl,
+    isSample: false,
+    isPublished: vis[lvl.id] !== false,
+  }));
+  const sampleEntries: PlayableLevelEntry[] = samples.map((lvl) => ({
+    level: lvl,
+    isSample: true,
+    isPublished: vis[lvl.id] !== false,
+  }));
+  const all = [...customEntries, ...sampleEntries];
+  return onlyPublished ? all.filter((e) => e.isPublished) : all;
+}
+
+/**
+ * Records a completed/lost/abandoned play attempt to Supabase (when configured)
+ * and always caches locally so data is never lost offline.
+ */
+export async function recordPlayAttempt(
+  input: NewPlayAttemptInput,
+): Promise<{ record: PlayAttemptRecord; syncedToCloud: boolean; error?: string }> {
+  const now = new Date().toISOString();
+  const localRecord: PlayAttemptRecord = {
+    ...input,
+    id: `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    totalBoostersUsed: sumBoosters(input.boosters),
+    createdAt: now,
+  };
+
+  // Always cache locally first
+  const localList = loadLocalAttempts();
+  saveLocalAttempts([localRecord, ...localList].slice(0, 1000));
+
+  const client = getSupabase();
+  if (!client) {
+    return { record: localRecord, syncedToCloud: false };
+  }
+
+  const { data, error } = await client
+    .from('car_match_play_attempts')
+    .insert({
+      player_name: input.playerName,
+      level_id: input.levelId,
+      level_name: input.levelName,
+      attempt_number: input.attemptNumber,
+      outcome: input.outcome,
+      duration_seconds: input.durationSeconds,
+      moves_count: input.movesCount,
+      boosters_undo: input.boosters.undo,
+      boosters_shuffle: input.boosters.shuffle,
+      boosters_push_out: input.boosters.pushOut,
+      boosters_magnet: input.boosters.magnet,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    return { record: localRecord, syncedToCloud: false, error: error?.message };
+  }
+
+  return {
+    record: mapSupabaseAttemptRow(data),
+    syncedToCloud: true,
+  };
+}
+
+function mapSupabaseAttemptRow(row: Record<string, unknown>): PlayAttemptRecord {
+  const undo = Number(row.boosters_undo ?? 0);
+  const shuffle = Number(row.boosters_shuffle ?? 0);
+  const pushOut = Number(row.boosters_push_out ?? 0);
+  const magnet = Number(row.boosters_magnet ?? 0);
+  return {
+    id: String(row.id),
+    playerName: String(row.player_name ?? 'Ẩn danh'),
+    levelId: String(row.level_id ?? ''),
+    levelName: String(row.level_name ?? 'Màn chưa rõ'),
+    attemptNumber: Number(row.attempt_number ?? 1),
+    outcome:
+      row.outcome === 'won' || row.outcome === 'lost' || row.outcome === 'abandoned'
+        ? row.outcome
+        : 'lost',
+    durationSeconds: Number(row.duration_seconds ?? 0),
+    movesCount: Number(row.moves_count ?? 0),
+    boosters: { undo, shuffle, pushOut, magnet },
+    totalBoostersUsed: Number(row.total_boosters_used ?? undo + shuffle + pushOut + magnet),
+    createdAt: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+export async function fetchPlayAttempts(): Promise<{
+  attempts: PlayAttemptRecord[];
+  source: 'cloud' | 'local';
+  error?: string;
+}> {
+  const client = getSupabase();
+  if (client) {
+    const { data, error } = await client
+      .from('car_match_play_attempts')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(1000);
+
+    if (!error && Array.isArray(data)) {
+      return {
+        attempts: data.map((r) => mapSupabaseAttemptRow(r as Record<string, unknown>)),
+        source: 'cloud',
+      };
+    }
+    return {
+      attempts: loadLocalAttempts(),
+      source: 'local',
+      error: error?.message,
+    };
+  }
+
+  return {
+    attempts: loadLocalAttempts(),
+    source: 'local',
+  };
+}
