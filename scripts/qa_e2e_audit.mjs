@@ -117,6 +117,7 @@ try {
 
   await page.getByRole('button', { name: /Màn chơi & JSON/i }).click();
   await page.getByRole('button', { name: /Export \/ Import JSON/i }).click();
+  await page.getByRole('button', { name: /Xem nhanh mã JSON/i }).click();
   const jsonVal = await page.locator('textarea').first().inputValue();
   step('3c. Export JSON contains valid schemaVersion 1', jsonVal.includes('"schemaVersion": 1'));
   await page.keyboard.press('Escape');
@@ -173,6 +174,7 @@ try {
   await page.waitForTimeout(450);
 
   // Booster: Shuffle
+  await page.getByRole('button', { name: /Nhật ký sự kiện/i }).click();
   await page.getByTitle(/Xáo trộn:/i).click();
   await page.waitForTimeout(450);
   const shuffleLog = await page.locator('text=Xáo trộn xe trên bản đồ').isVisible();

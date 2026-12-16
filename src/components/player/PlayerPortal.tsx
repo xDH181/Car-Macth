@@ -59,6 +59,7 @@ export function PlayerPortal() {
 
   const [entries, setEntries] = useState<PlayableLevelEntry[]>([]);
   const [attempts, setAttempts] = useState<PlayAttemptRecord[]>([]);
+  const [levelFilter, setLevelFilter] = useState<'all' | 'custom' | 'sample'>('all');
   const [loading, setLoading] = useState<boolean>(true);
   const [dataSource, setDataSource] = useState<'cloud' | 'local'>(() =>
     isCloudSyncEnabled() ? 'cloud' : 'local',
@@ -280,24 +281,24 @@ export function PlayerPortal() {
   if (!nameConfirmed) {
     const clean = normalizePlayerName(nameInput);
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-studio-bg px-4 py-8 text-slate-50">
-        <div className="w-full max-w-md space-y-6 rounded-3xl border border-studio-border bg-studio-panel p-7 shadow-2xl">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <div className="flex items-center justify-center gap-3">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-studio-bg px-4 py-6 text-slate-50">
+        <div className="w-full max-w-sm space-y-5 rounded-3xl border border-studio-border bg-studio-panel p-6 shadow-2xl sm:max-w-md sm:p-7">
+          <div className="flex flex-col items-center gap-2.5 text-center">
+            <div className="flex items-center justify-center gap-2.5">
               <img
                 src={getCarSpriteUrl('red', 'front-open')}
                 alt=""
-                className="h-14 w-14 object-contain drop-shadow"
+                className="h-12 w-12 object-contain drop-shadow sm:h-14 sm:w-14"
               />
               <img
                 src={getCarSpriteUrl('yellow', 'front-open')}
                 alt=""
-                className="h-16 w-16 -translate-y-1 object-contain drop-shadow-lg"
+                className="h-14 w-14 -translate-y-1 object-contain drop-shadow-lg sm:h-16 sm:w-16"
               />
               <img
                 src={getCarSpriteUrl('blue', 'front-open')}
                 alt=""
-                className="h-14 w-14 object-contain drop-shadow"
+                className="h-12 w-12 object-contain drop-shadow sm:h-14 sm:w-14"
               />
             </div>
 
@@ -305,8 +306,8 @@ export function PlayerPortal() {
               <h1 className="font-display text-2xl font-extrabold text-white">
                 CarMatch Playtest
               </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Nhập tên của bạn để bắt đầu chọn màn và trải nghiệm thử thách!
+              <p className="mt-1 text-xs text-slate-300 sm:text-sm">
+                Nhập tên để chọn màn và lưu lại thành tích của bạn.
               </p>
             </div>
           </div>
@@ -319,14 +320,14 @@ export function PlayerPortal() {
               saveRememberedPlayerName(clean);
               setNameConfirmed(true);
             }}
-            className="space-y-4"
+            className="space-y-3.5"
           >
             <div className="space-y-1.5">
               <label
                 htmlFor="player-name-input"
-                className="block text-xs font-bold uppercase tracking-wider text-slate-300"
+                className="block text-xs font-bold text-slate-300"
               >
-                Tên người chơi
+                Tên của bạn
               </label>
               <div className="relative">
                 <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -337,7 +338,7 @@ export function PlayerPortal() {
                   maxLength={40}
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  placeholder="Nhập tên của bạn (VD: Minh, Lan, Huy)..."
+                  placeholder="VD: Minh, Lan, Huy..."
                   className="h-12 w-full rounded-xl border border-studio-border bg-studio-bg pl-10 pr-4 text-sm font-semibold text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/30"
                 />
               </div>
@@ -357,12 +358,12 @@ export function PlayerPortal() {
             {dataSource === 'cloud' ? (
               <>
                 <Cloud className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Đã kết nối Supabase Cloud · Kết quả sẽ tự động đồng bộ</span>
+                <span>Đã kết nối Supabase Cloud</span>
               </>
             ) : (
               <>
                 <HardDrive className="h-3.5 w-3.5 text-sky-400" />
-                <span>Chế độ Local · Kết quả lưu trên trình duyệt này</span>
+                <span>Chế độ Local</span>
               </>
             )}
           </div>
@@ -378,25 +379,32 @@ export function PlayerPortal() {
     const clearedCount = entries.filter(
       (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
     ).length;
+    const customCount = entries.filter((e) => !e.isSample).length;
+    const sampleCount = entries.filter((e) => e.isSample).length;
+    const visibleEntries = entries.filter((e) => {
+      if (levelFilter === 'custom') return !e.isSample;
+      if (levelFilter === 'sample') return e.isSample;
+      return true;
+    });
 
     return (
       <div className="min-h-screen bg-studio-bg text-slate-50">
-        <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 font-display text-lg font-extrabold text-slate-950 shadow">
+        {/* Slim 1-row Header */}
+        <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur-md">
+          <div className="mx-auto flex h-[56px] max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 font-display text-base font-extrabold text-slate-950 shadow">
                 C
               </div>
-              <div>
-                <h1 className="font-display text-base font-bold text-white">
-                  CarMatch — Chọn màn chơi
+              <div className="min-w-0">
+                <h1 className="truncate font-display text-sm font-bold text-white sm:text-base">
+                  Chọn màn chơi
                 </h1>
-                <p className="text-xs text-slate-300">
-                  Xin chào, <strong className="text-sky-300">{playerName}</strong> · Đã vượt qua{' '}
-                  <strong className="tabular-nums text-emerald-300">
+                <p className="truncate text-[11px] text-slate-300 tabular-nums">
+                  <strong className="text-sky-300">{playerName}</strong> · Đã qua{' '}
+                  <strong className="text-emerald-300">
                     {clearedCount}/{entries.length}
-                  </strong>{' '}
-                  màn
+                  </strong>
                 </p>
               </div>
             </div>
@@ -407,105 +415,126 @@ export function PlayerPortal() {
                 setNameConfirmed(false);
                 setNameInput(playerName);
               }}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-semibold text-slate-200 transition hover:border-sky-400/60"
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3 text-xs font-semibold text-slate-200 transition hover:border-sky-400/60"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Đổi người chơi</span>
+              <span>Đổi tên</span>
             </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        <main className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
+          {/* Quick Filter Pills when both Custom & Sample levels exist */}
+          {customCount > 0 && sampleCount > 0 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLevelFilter('all')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  levelFilter === 'all'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+                }`}
+              >
+                Tất cả ({entries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLevelFilter('custom')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  levelFilter === 'custom'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+                }`}
+              >
+                Màn thiết kế ({customCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLevelFilter('sample')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                  levelFilter === 'sample'
+                    ? 'bg-sky-500 text-slate-950'
+                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+                }`}
+              >
+                Màn mẫu ({sampleCount})
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <div className="rounded-2xl border border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
               Đang tải danh sách màn chơi...
             </div>
-          ) : entries.length === 0 ? (
+          ) : visibleEntries.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
               Hiện chưa có màn chơi nào được bật hiển thị.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {entries.map((entry) => {
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+              {visibleEntries.map((entry) => {
                 const lvl: LevelDefinition = entry.level;
                 const rep = validateLevel(lvl);
                 const stats = computePlayerLevelStats(attempts, playerName, lvl.id);
-                const hasBlindBox = lvl.cells.some((row) =>
-                  row.some((c) => c.kind === 'blind_box'),
-                );
-                const hasSingleTunnel = lvl.cells.some((row) =>
-                  row.some((c) => c.kind === 'single_tunnel'),
-                );
+                const features: string[] = [];
+                if (lvl.cells.some((row) => row.some((c) => c.kind === 'blind_box'))) {
+                  features.push('Hộp mù');
+                }
+                if (lvl.cells.some((row) => row.some((c) => c.kind === 'single_tunnel'))) {
+                  features.push('Hầm đơn');
+                }
+                if (lvl.lockedTunnels.length > 0) {
+                  features.push('Hầm khóa');
+                }
 
                 return (
                   <div
                     key={lvl.id}
-                    className={`flex flex-col justify-between gap-4 rounded-2xl border p-4 shadow-lg transition hover:-translate-y-0.5 ${
+                    className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow transition hover:-translate-y-0.5 ${
                       stats.wins > 0
-                        ? 'border-emerald-400/45 bg-studio-panel'
+                        ? 'border-emerald-400/40 bg-studio-panel'
                         : 'border-studio-border bg-studio-panel hover:border-sky-400/50'
                     }`}
                   >
-                    <div className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                            entry.isSample
-                              ? 'bg-slate-700/80 text-slate-200'
-                              : 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40'
-                          }`}
-                        >
-                          {entry.isSample ? 'Màn mẫu' : 'Màn thiết kế'}
-                        </span>
+                        <h2 className="font-display text-base font-bold leading-snug text-white">
+                          {lvl.name}
+                        </h2>
                         {stats.wins > 0 ? (
-                          <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
                             <span>Đã qua</span>
                           </span>
                         ) : stats.attempts > 0 ? (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
-                            Đã thử {stats.attempts} lần
+                          <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
+                            Thử {stats.attempts} lần
                           </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Chưa chơi</span>
-                        )}
+                        ) : !entry.isSample ? (
+                          <span className="shrink-0 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                            Mới
+                          </span>
+                        ) : null}
                       </div>
 
-                      <div>
-                        <h2 className="font-display text-lg font-bold text-white">
-                          {lvl.name}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-slate-300 tabular-nums">
-                          Lưới {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                        {hasBlindBox && (
-                          <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-amber-200">
-                            Hộp mù ?
-                          </span>
-                        )}
-                        {hasSingleTunnel && (
-                          <span className="rounded-md bg-purple-500/20 px-2 py-0.5 text-purple-200">
-                            Hầm đơn
-                          </span>
-                        )}
-                        {lvl.lockedTunnels.length > 0 && (
-                          <span className="rounded-md bg-rose-500/20 px-2 py-0.5 text-rose-200">
-                            {lvl.lockedTunnels.length} Hầm khóa
-                          </span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 tabular-nums">
+                        <span>
+                          {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
+                        </span>
+                        {features.length > 0 && (
+                          <span className="text-slate-500">· {features.join(', ')}</span>
                         )}
                       </div>
 
                       {stats.attempts > 0 && (
-                        <div className="rounded-xl bg-studio-bg/70 px-3 py-2 text-[11px] text-slate-300 tabular-nums">
-                          Thắng: <strong className="text-emerald-300">{stats.wins}</strong> · Thua:{' '}
-                          <strong className="text-rose-300">{stats.losses}</strong>
+                        <div className="pt-0.5 text-[11px] text-slate-300 tabular-nums">
+                          <span className="text-emerald-300">{stats.wins} thắng</span> ·{' '}
+                          <span className="text-rose-300">{stats.losses} thua</span>
                           {stats.bestWinSeconds !== null && (
                             <>
                               {' '}
-                              · Kỷ lục:{' '}
+                              · Kỷ lục{' '}
                               <strong className="text-sky-300">
                                 {formatDuration(stats.bestWinSeconds)}
                               </strong>
@@ -518,7 +547,7 @@ export function PlayerPortal() {
                     <button
                       type="button"
                       onClick={() => launchLevel(entry)}
-                      className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow-[0_3px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5"
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow-[0_3px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5"
                     >
                       <Play className="h-4 w-4 fill-current" />
                       <span>{stats.wins > 0 ? 'Chơi lại' : 'Chơi ngay'}</span>

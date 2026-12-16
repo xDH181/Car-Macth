@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -48,15 +49,16 @@ export function LevelManagerModal({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [showRawExport, setShowRawExport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // Only reset tab when modal transitions from closed -> open (never on unrelated re-renders!)
   useEffect(() => {
     if (!open) return;
     setTab('levels');
     setImportError(null);
+    setShowRawExport(false);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
     };
@@ -115,106 +117,114 @@ export function LevelManagerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Quản lý màn chơi và JSON"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-panel shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-studio-border bg-studio-panel shadow-2xl sm:max-h-[84vh] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-studio-border px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-studio-border px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <FolderKanban className="h-5 w-5 text-sky-400" />
-            <h2 className="font-display text-lg font-bold text-white">
-              Quản lý màn chơi &amp; Export/Import JSON
+            <h2 className="font-display text-base font-bold text-white sm:text-lg">
+              Màn chơi &amp; JSON
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-studio-border text-slate-300 hover:bg-studio-elevated"
+            aria-label="Đóng"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-studio-border text-slate-300 hover:bg-studio-elevated"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-2 border-b border-studio-border bg-studio-bg/50 px-5 py-2.5">
-          <button
-            type="button"
-            onClick={() => setTab('levels')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-              tab === 'levels'
-                ? 'bg-sky-500 text-slate-950'
-                : 'bg-studio-elevated text-slate-300 hover:text-white'
-            }`}
-          >
-            Màn mẫu &amp; Đã lưu ({sampleLevels.length + savedLevels.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('json')}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
-              tab === 'json'
-                ? 'bg-sky-500 text-slate-950'
-                : 'bg-studio-elevated text-slate-300 hover:text-white'
-            }`}
-          >
-            Export / Import JSON
-          </button>
+        {/* Clean 2-Tab Segmented Switch */}
+        <div className="border-b border-studio-border bg-studio-bg/50 px-4 py-2 sm:px-5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-studio-bg p-1 sm:inline-flex">
+            <button
+              type="button"
+              onClick={() => setTab('levels')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                tab === 'levels'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Danh sách màn ({sampleLevels.length + savedLevels.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('json')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                tab === 'json'
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Export / Import JSON
+            </button>
+          </div>
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
           {tab === 'levels' && (
             <>
-              {/* Saved Custom Levels FIRST so user designs are front-and-center */}
+              {/* Quick Action Bar */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onSaveCurrent}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 px-3 text-xs font-bold text-sky-200 ring-1 ring-sky-400/50 hover:bg-sky-500/30"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>Lưu màn hiện tại</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateNew();
+                    onClose();
+                  }}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
+                >
+                  <FilePlus2 className="h-4 w-4" />
+                  <span>Tạo màn trống mới</span>
+                </button>
+              </div>
+
+              {/* Saved Custom Levels */}
               <div>
-                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                    Màn chơi bạn đã lưu ({savedLevels.length})
+                    Màn của bạn ({savedLevels.length})
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={onSaveCurrent}
-                      className="flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 ring-1 ring-sky-400/50 hover:bg-sky-500/30"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>Lưu màn hiện tại</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onCreateNew();
-                        onClose();
-                      }}
-                      className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
-                    >
-                      <FilePlus2 className="h-3.5 w-3.5" />
-                      <span>Tạo màn trống mới</span>
-                    </button>
-                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Bấm Hiện/Ẩn để mở cho người chơi
+                  </span>
                 </div>
 
                 {savedLevels.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-studio-border p-4 text-center text-xs text-slate-400">
-                    Chưa có màn chơi tùy chỉnh nào được lưu. Bấm <strong>Lưu (Ctrl+S)</strong> hoặc{' '}
-                    <strong>Lưu màn hiện tại</strong> để lưu thiết kế của bạn vào trình duyệt.
+                    Chưa có màn tự tạo nào. Bấm <strong>Lưu màn hiện tại</strong> để lưu bản thiết kế của bạn.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {savedLevels.map((lvl) => {
                       const rep = safeSummary(lvl);
                       const active = lvl.id === currentLevelId;
+                      const pub = isLevelPublished(lvl.id);
                       return (
                         <div
                           key={lvl.id}
-                          className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
                             active
                               ? 'border-sky-400 bg-sky-500/15'
                               : 'border-studio-border bg-studio-elevated'
@@ -226,47 +236,43 @@ export function LevelManagerModal({
                               onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
                               onClose();
                             }}
-                            className="flex-1 text-left"
+                            className="min-w-0 flex-1 text-left"
                           >
-                            <div className="font-display text-sm font-bold text-white">
+                            <div className="truncate font-display text-sm font-bold text-white">
                               {lvl.name}
                             </div>
                             <div className="text-[11px] text-slate-300 tabular-nums">
                               {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
-                              {rep.isValid ? 'Hợp lệ' : 'Chưa hợp lệ'}
+                              <span className={rep.isValid ? 'text-emerald-300' : 'text-amber-300'}>
+                                {rep.isValid ? 'Hợp lệ' : 'Cần chỉnh'}
+                              </span>
                             </div>
                           </button>
+
                           <button
                             type="button"
                             title={
-                              isLevelPublished(lvl.id)
+                              pub
                                 ? 'Đang HIỆN với người chơi — bấm để ẩn'
                                 : 'Đang ẨN với người chơi — bấm để hiện'
                             }
                             onClick={() => onTogglePublished(lvl)}
-                            className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
-                              isLevelPublished(lvl.id)
+                            className={`flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${
+                              pub
                                 ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                                 : 'border-studio-border bg-studio-bg text-slate-400 hover:text-slate-200'
                             }`}
                           >
-                            {isLevelPublished(lvl.id) ? (
-                              <>
-                                <Eye className="h-3.5 w-3.5" />
-                                <span>Hiện</span>
-                              </>
-                            ) : (
-                              <>
-                                <EyeOff className="h-3.5 w-3.5" />
-                                <span>Ẩn</span>
-                              </>
-                            )}
+                            {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            <span>{pub ? 'Hiện' : 'Ẩn'}</span>
                           </button>
+
                           <button
                             type="button"
                             title="Xóa màn chơi này"
+                            aria-label={`Xóa ${lvl.name}`}
                             onClick={() => onDeleteSaved(lvl.id)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -277,11 +283,12 @@ export function LevelManagerModal({
                 )}
               </div>
 
+              {/* Built-in Sample Levels */}
               <div className="border-t border-studio-border pt-4">
                 <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-                  4 Màn mẫu từ Example Map
+                  Màn mẫu có sẵn ({sampleLevels.length})
                 </h3>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {sampleLevels.map((lvl) => {
                     const rep = safeSummary(lvl);
                     const active = lvl.id === currentLevelId;
@@ -289,7 +296,7 @@ export function LevelManagerModal({
                     return (
                       <div
                         key={lvl.id}
-                        className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
                           active
                             ? 'border-sky-400 bg-sky-500/15'
                             : 'border-studio-border bg-studio-elevated hover:border-slate-500'
@@ -301,16 +308,13 @@ export function LevelManagerModal({
                             onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
                             onClose();
                           }}
-                          className="flex flex-1 flex-col items-start gap-1 text-left"
+                          className="min-w-0 flex-1 text-left"
                         >
-                          <div className="font-display text-sm font-bold text-white">
+                          <div className="truncate font-display text-sm font-bold text-white">
                             {lvl.name}
                           </div>
-                          <div className="text-xs text-slate-300 tabular-nums">
-                            {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
-                            {lvl.lockedTunnels.length > 0
-                              ? `${lvl.lockedTunnels.length} hầm dài khóa`
-                              : 'Sẵn sàng chơi'}
+                          <div className="text-[11px] text-slate-300 tabular-nums">
+                            {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
                           </div>
                         </button>
                         <button
@@ -321,13 +325,13 @@ export function LevelManagerModal({
                               : 'Đang ẨN với người chơi — bấm để hiện'
                           }
                           onClick={() => onTogglePublished(lvl)}
-                          className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition ${
+                          className={`flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
                             pub
                               ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
                               : 'border-studio-border bg-studio-bg text-slate-400'
                           }`}
                         >
-                          {pub ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                          {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                           <span>{pub ? 'Hiện' : 'Ẩn'}</span>
                         </button>
                       </div>
@@ -340,69 +344,90 @@ export function LevelManagerModal({
 
           {tab === 'json' && (
             <div className="space-y-4">
-              {/* Export */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                    Export màn chơi hiện tại
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopyJson}
-                      className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-2.5 py-1 text-xs font-semibold text-slate-200 hover:border-sky-400"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>{copied ? 'Đã copy!' : 'Copy JSON'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadJson}
-                      className="flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-slate-950 hover:bg-sky-400"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Tải file .json</span>
-                    </button>
+              {/* Export Card */}
+              <div className="space-y-3 rounded-2xl border border-studio-border bg-studio-bg/60 p-4">
+                <div>
+                  <div className="font-display text-sm font-bold text-white">
+                    Xuất màn chơi hiện tại
                   </div>
+                  <p className="text-xs text-slate-400">
+                    Tải file .json về máy để lưu trữ hoặc chia sẻ cho người khác nhập vào Editor.
+                  </p>
                 </div>
-                <textarea
-                  readOnly
-                  rows={6}
-                  value={jsonContent}
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg p-3 font-mono text-[11px] text-slate-300"
-                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadJson}
+                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-sky-500 px-3 text-xs font-bold text-slate-950 hover:bg-sky-400"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>Tải file .json</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyJson}
+                    className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3 text-xs font-semibold text-slate-100 hover:border-sky-400"
+                  >
+                    <Copy className="h-4 w-4" />
+                    <span>{copied ? 'Đã copy!' : 'Copy JSON'}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowRawExport((v) => !v)}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-200"
+                >
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${showRawExport ? 'rotate-180' : ''}`}
+                  />
+                  <span>{showRawExport ? 'Ẩn mã JSON' : 'Xem nhanh mã JSON'}</span>
+                </button>
+
+                {showRawExport && (
+                  <textarea
+                    readOnly
+                    rows={6}
+                    value={jsonContent}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg p-3 font-mono text-[11px] text-slate-300"
+                  />
+                )}
               </div>
 
-              {/* Import */}
-              <div className="space-y-2 border-t border-studio-border pt-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                    Import màn chơi từ JSON
-                  </span>
+              {/* Import Card */}
+              <div className="space-y-3 rounded-2xl border border-studio-border bg-studio-bg/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".json,application/json"
-                      className="hidden"
-                      onChange={(e) => handleFileUpload(e.target.files?.[0])}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Chọn file .json</span>
-                    </button>
+                    <div className="font-display text-sm font-bold text-white">
+                      Nhập màn chơi từ JSON
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Chọn file .json từ thiết bị hoặc dán nội dung vào ô bên dưới.
+                    </p>
                   </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => handleFileUpload(e.target.files?.[0])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex h-10 items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <Upload className="h-4 w-4" />
+                    <span>Chọn file .json</span>
+                  </button>
                 </div>
 
                 <textarea
-                  rows={5}
+                  rows={4}
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
-                  placeholder="Hoặc dán trực tiếp nội dung JSON màn chơi vào đây..."
+                  placeholder="Hoặc dán trực tiếp nội dung JSON vào đây..."
                   className="w-full rounded-xl border border-studio-border bg-studio-bg p-3 font-mono text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
                 />
                 {importError && (
@@ -421,7 +446,7 @@ export function LevelManagerModal({
                       setImportError(res.error ?? 'JSON không hợp lệ.');
                     }
                   }}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="h-10 rounded-xl bg-emerald-500 px-4 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Nạp JSON vào Editor
                 </button>
