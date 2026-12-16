@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   COLOR_META,
   getCarSpriteUrl,
@@ -24,6 +24,7 @@ interface BoardGridProps {
   selectedPos: GridPos | null;
   selectedTunnelId: string | null;
   highlightPositions?: Set<string>;
+  compactBottom?: boolean;
   onApplyToolAt: (pos: GridPos, overrideTool?: EditorTool) => void;
   onSelectTunnel: (tunnelId: string) => void;
 }
@@ -42,11 +43,13 @@ export function BoardGrid({
   selectedPos,
   selectedTunnelId,
   highlightPositions,
+  compactBottom = false,
   onApplyToolAt,
   onSelectTunnel,
 }: BoardGridProps) {
   const [isPointerDown, setIsPointerDown] = useState(false);
   const [hoverPos, setHoverPos] = useState<GridPos | null>(null);
+  const lastPaintedKeyRef = useRef<string | null>(null);
 
   const canDragPaint =
     activeTool.kind === 'car' ||
@@ -81,15 +84,40 @@ export function BoardGrid({
   return (
     <div
       className="relative flex w-full max-w-[540px] flex-col items-center select-none"
-      onPointerUp={() => setIsPointerDown(false)}
+      onPointerUp={() => {
+        setIsPointerDown(false);
+        lastPaintedKeyRef.current = null;
+      }}
+      onPointerCancel={() => {
+        setIsPointerDown(false);
+        lastPaintedKeyRef.current = null;
+      }}
       onPointerLeave={() => {
         setIsPointerDown(false);
+        lastPaintedKeyRef.current = null;
         setHoverPos(null);
+      }}
+      onPointerMove={(e) => {
+        if (!isPointerDown || !canDragPaint) return;
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const cellEl = el?.closest?.('[data-cell]') as HTMLElement | null;
+        const cellAttr = cellEl?.dataset?.cell;
+        if (!cellAttr || cellAttr === lastPaintedKeyRef.current) return;
+        const [rStr, cStr] = cellAttr.split(',');
+        const row = Number(rStr);
+        const col = Number(cStr);
+        if (Number.isInteger(row) && Number.isInteger(col)) {
+          lastPaintedKeyRef.current = cellAttr;
+          setHoverPos({ row, col });
+          onApplyToolAt({ row, col });
+        }
       }}
     >
       {/* Sidewalk + Warm Curb Playfield Frame (flush width with dock, matching Example Maps) */}
       <div
-        className="relative flex w-full justify-center rounded-t-3xl border-4 border-b-0 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
+        className={`relative flex w-full justify-center border-4 border-[#d7b49e] bg-[#968db8] p-2 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4 ${
+          compactBottom ? 'rounded-3xl' : 'rounded-t-3xl border-b-0'
+        }`}
         style={{
           backgroundImage:
             'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px), radial-gradient(rgba(30,27,75,0.08) 1px, transparent 1px)',
@@ -99,7 +127,7 @@ export function BoardGrid({
       >
         {/* Inner Parking Asphalt Grid */}
         <div
-          className="relative overflow-hidden rounded-2xl border-[3px] border-[#d7b49e] bg-[#3b405e] shadow-inner"
+          className="relative touch-none overflow-hidden rounded-2xl border-[3px] border-[#d7b49e] bg-[#3b405e] shadow-inner"
           style={{
             width: `min(${gridWidth}px, 100%)`,
             aspectRatio: `${level.cols} / ${level.rows}`,
@@ -136,11 +164,13 @@ export function BoardGrid({
                       if (e.button === 2) return;
                       e.preventDefault();
                       setIsPointerDown(true);
+                      lastPaintedKeyRef.current = key;
                       onApplyToolAt(pos);
                     }}
                     onPointerEnter={() => {
                       setHoverPos(pos);
-                      if (isPointerDown && canDragPaint) {
+                      if (isPointerDown && canDragPaint && lastPaintedKeyRef.current !== key) {
+                        lastPaintedKeyRef.current = key;
                         onApplyToolAt(pos);
                       }
                     }}
@@ -284,12 +314,14 @@ export function BoardGrid({
         </div>
       </div>
 
-      {/* Bottom Open Exit Road Lip (connects grid bottom edge straight to Waiting Dock) */}
-      <div className="flex w-full max-w-[540px] flex-col items-center bg-[#4a4e6e] px-4 pb-2 pt-2.5">
-        <div className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-slate-300/80">
-          <span>▼ Lối thoát ra Hàng chờ xe (BFS) ▼</span>
+      {/* Bottom Open Exit Road Lip (connects grid bottom edge straight to Waiting Dock on Desktop) */}
+      {!compactBottom && (
+        <div className="flex w-full max-w-[540px] flex-col items-center bg-[#4a4e6e] px-4 pb-2 pt-2.5">
+          <div className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-slate-300/80">
+            <span>▼ Lối thoát ra Hàng chờ xe (BFS) ▼</span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

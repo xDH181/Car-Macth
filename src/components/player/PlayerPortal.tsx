@@ -544,31 +544,31 @@ export function PlayerPortal() {
 
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-slate-50">
-      {/* Clean Distraction-Free Player Header (NO Editor or Dashboard links!) */}
+      {/* Clean Distraction-Free Player Header (1-row slim on mobile, NO Editor or Dashboard links!) */}
       <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-2.5 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => void handleExitToSelect()}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-bold text-slate-100 hover:border-sky-400"
+              aria-label="Chọn màn"
+              className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-studio-border bg-studio-elevated px-2.5 text-xs font-bold text-slate-100 hover:border-sky-400 sm:px-3"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Chọn màn</span>
+              <span className="hidden sm:inline">Chọn màn</span>
             </button>
-            <div>
-              <div className="font-display text-sm font-bold text-white">
+            <div className="min-w-0">
+              <div className="truncate font-display text-xs font-bold text-white sm:text-sm">
                 {gameState.levelName}
               </div>
-              <div className="text-[11px] text-slate-400 tabular-nums">
-                Người chơi: <strong className="text-sky-300">{playerName}</strong> · Lần thử #
-                {attemptNumber}
+              <div className="truncate text-[10px] text-slate-400 tabular-nums sm:text-[11px]">
+                <strong className="text-sky-300">{playerName}</strong> · Lần thử #{attemptNumber}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-xs font-bold text-sky-200 tabular-nums">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <div className="flex items-center gap-1 rounded-lg border border-studio-border bg-studio-bg px-2 py-1.5 text-xs font-bold text-sky-200 tabular-nums sm:gap-1.5 sm:px-3">
               <Clock className="h-3.5 w-3.5 text-sky-400" />
               <span>{formatDuration(elapsedSeconds)}</span>
             </div>
@@ -579,19 +579,20 @@ export function PlayerPortal() {
             <button
               type="button"
               onClick={() => void handleRestartLevel()}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-studio-border bg-studio-elevated px-3 text-xs font-bold text-white hover:border-sky-400"
+              aria-label="Chơi lại"
+              className="flex h-9 items-center gap-1 rounded-lg border border-studio-border bg-studio-elevated px-2.5 text-xs font-bold text-white hover:border-sky-400 sm:gap-1.5 sm:px-3"
             >
               <RotateCcw className="h-3.5 w-3.5 text-sky-300" />
-              <span>Chơi lại</span>
+              <span className="hidden sm:inline">Chơi lại</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Playfield */}
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-3 px-4 py-5">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-4 sm:py-5">
         {/* Compact Progress Bar */}
-        <div className="w-full max-w-[540px] space-y-1.5 rounded-xl border border-studio-border bg-studio-panel/90 px-4 py-2.5">
+        <div className="w-full max-w-[540px] space-y-1 rounded-xl border border-studio-border bg-studio-panel/90 px-3 py-1.5 sm:space-y-1.5 sm:px-4 sm:py-2.5">
           <div className="flex items-center justify-between text-xs text-slate-300 tabular-nums">
             <span>
               Tiến độ: <strong className="text-white">{gameState.clearedCars}</strong> /{' '}

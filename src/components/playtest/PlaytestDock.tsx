@@ -131,7 +131,7 @@ export function PlaytestDock({
   return (
     <div
       ref={dockRef}
-      className="relative flex w-full max-w-[540px] flex-col items-center gap-3.5 rounded-b-3xl bg-[#4a4e6e] px-4 pb-5 pt-1 shadow-[0_14px_34px_rgba(0,0,0,0.4)]"
+      className="relative flex w-full max-w-[540px] flex-col items-center gap-2 rounded-b-3xl bg-[#4a4e6e] px-3 pb-3.5 pt-1 shadow-[0_14px_34px_rgba(0,0,0,0.4)] sm:gap-3.5 sm:px-4 sm:pb-5"
     >
       {/* Floating Match-3 Celebration Pill */}
       {matchBanner && (
@@ -168,7 +168,7 @@ export function PlaytestDock({
         </div>
 
         <div
-          className={`grid h-16 grid-cols-7 rounded-xl border-[3px] bg-[#2c3250] px-1 py-1.5 shadow-inner transition-colors ${
+          className={`grid h-12 grid-cols-7 rounded-xl border-[3px] bg-[#2c3250] px-1 py-1 shadow-inner transition-colors sm:h-16 sm:py-1.5 ${
             isNearFull
               ? 'border-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
               : 'border-[#f1e4d1]'
@@ -229,7 +229,7 @@ export function PlaytestDock({
             {gameState.holdingBay.length} / {HOLDING_BAY_CAPACITY}
           </span>
         </div>
-        <div className="grid h-14 grid-cols-7 gap-1 rounded-xl border border-dashed border-[#f1e4d1]/45 bg-[#2c3250]/65 px-1.5 py-1.5">
+        <div className="grid h-11 grid-cols-7 gap-1 rounded-xl border border-dashed border-[#f1e4d1]/45 bg-[#2c3250]/65 px-1.5 py-1 sm:h-14 sm:py-1.5">
           {Array.from({ length: HOLDING_BAY_CAPACITY }).map((_, idx) => {
             const parked = gameState.holdingBay[idx];
             return parked ? (
@@ -262,22 +262,22 @@ export function PlaytestDock({
       </div>
 
       {/* 4 Live Glossy Blue Booster Buttons */}
-      <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5 sm:gap-4 sm:pt-1">
         {boosterButtons.map(({ key, label, desc, count, enabled, onClick, Icon }) => (
-          <div key={key} className="flex flex-col items-center gap-1.5">
+          <div key={key} className="flex flex-col items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               disabled={!enabled}
               onClick={onClick}
               title={`${label}: ${desc}`}
-              className="relative flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-sky-200/80 bg-gradient-to-b from-[#38a3ff] to-[#1b6ce5] text-white shadow-[0_5px_0_#13489e,0_8px_16px_rgba(0,0,0,0.35)] transition hover:-translate-y-0.5 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45 disabled:grayscale-[40%] disabled:hover:translate-y-0"
+              className="relative flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-sky-200/80 bg-gradient-to-b from-[#38a3ff] to-[#1b6ce5] text-white shadow-[0_4px_0_#13489e,0_6px_12px_rgba(0,0,0,0.35)] transition hover:-translate-y-0.5 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45 disabled:grayscale-[40%] disabled:hover:translate-y-0 sm:h-14 sm:w-14 sm:shadow-[0_5px_0_#13489e,0_8px_16px_rgba(0,0,0,0.35)]"
             >
-              <Icon className="h-6 w-6 drop-shadow" />
-              <span className="absolute -bottom-1.5 -right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-[#e11d6c] px-1 font-display text-xs font-bold text-white tabular-nums shadow">
+              <Icon className="h-5 w-5 drop-shadow sm:h-6 sm:w-6" />
+              <span className="absolute -bottom-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-[#e11d6c] px-1 font-display text-[11px] font-bold text-white tabular-nums shadow sm:h-6 sm:min-w-6 sm:text-xs">
                 {gameState.unlimitedBoosters ? '∞' : count}
               </span>
             </button>
-            <span className="text-[11px] font-semibold text-slate-200">{label}</span>
+            <span className="text-[10px] font-semibold text-slate-200 sm:text-[11px]">{label}</span>
           </div>
         ))}
       </div>

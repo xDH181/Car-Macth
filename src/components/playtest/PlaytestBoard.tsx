@@ -454,7 +454,7 @@ export function PlaytestBoard({
     <div className="relative flex w-full max-w-[540px] flex-col items-center select-none">
       {/* Sidewalk + Warm Curb Playfield Frame (flush width with dock) */}
       <div
-        className="relative flex w-full justify-center rounded-t-3xl border-4 border-b-0 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
+        className="relative flex w-full justify-center rounded-t-3xl border-4 border-b-0 border-[#d7b49e] bg-[#968db8] p-2 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
         style={{
           backgroundImage:
             'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px), radial-gradient(rgba(30,27,75,0.08) 1px, transparent 1px)',
@@ -623,8 +623,8 @@ export function PlaytestBoard({
       </div>
 
       {/* Connecting Road Strip */}
-      <div className="flex w-full max-w-[540px] flex-col items-center bg-[#4a4e6e] px-4 pb-1 pt-2.5">
-        <div className="text-[11px] font-medium tracking-wide text-slate-300/80">
+      <div className="flex w-full max-w-[540px] flex-col items-center bg-[#4a4e6e] px-3 pb-0.5 pt-1.5 sm:px-4 sm:pb-1 sm:pt-2.5">
+        <div className="text-[10px] font-medium tracking-wide text-slate-300/80 sm:text-[11px]">
           Chọn xe mở mắt để chạy xuống Hàng chờ
         </div>
       </div>

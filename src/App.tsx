@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AnalyticsDashboard } from './components/dashboard/AnalyticsDashboard';
 import { AssetSidebar } from './components/editor/AssetSidebar';
 import { CellInspector } from './components/editor/CellInspector';
+import { MobileEditorDock } from './components/editor/MobileEditorDock';
 import { ValidatorPanel } from './components/editor/ValidatorPanel';
 import { TopBar } from './components/layout/TopBar';
 import { LevelManagerModal } from './components/modals/LevelManagerModal';
@@ -12,8 +13,10 @@ import { PlaytestSidebar } from './components/playtest/PlaytestSidebar';
 import { ResultOverlay } from './components/playtest/ResultOverlay';
 import { BoardGrid } from './components/stage/BoardGrid';
 import { DockAndBoosters } from './components/stage/DockAndBoosters';
+import { CAR_COLORS, COLOR_META } from './assets/spriteCatalog';
 import type { LevelDefinition } from './engine';
 import { buildRouteUrl, useHashRoute } from './hooks/useHashRoute';
+import { useIsDesktop } from './hooks/useIsDesktop';
 import { usePlaytestController } from './state/usePlaytestController';
 import { useStudioStore } from './state/useStudioStore';
 
@@ -26,6 +29,7 @@ function EditorStudio({
 }) {
   const [mode, setMode] = useState<'edit' | 'play'>('edit');
   const isPlaying = mode === 'play';
+  const isDesktop = useIsDesktop();
 
   const studio = useStudioStore(isPlaying);
   const playtest = usePlaytestController(studio.showToast);
@@ -106,6 +110,7 @@ function EditorStudio({
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-slate-50">
       <TopBar
+        isDesktop={isDesktop}
         level={studio.level}
         validation={studio.validation}
         savedCount={studio.savedLevels.length}
@@ -130,28 +135,34 @@ function EditorStudio({
         onCopyPlayLink={() => void handleCopyPlayLink()}
       />
 
-      {/* Main 2-column Whiteboard Studio Workspace */}
-      <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_380px]">
-        <section className="flex flex-col items-center justify-start gap-3">
-          <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-panel/80 px-4 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span
-                className={`rounded-md px-2 py-0.5 font-display text-xs font-bold ${
-                  isPlaying
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-sky-500/20 text-sky-300'
-                }`}
-              >
-                {isPlaying ? 'PLAYTEST MODE' : 'EDIT MODE'}
+      {/* Main Workspace: 2-column on Desktop, Board-first + Sticky Bottom Dock on Mobile/Portrait */}
+      <main
+        className={`mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 px-2.5 py-2.5 sm:px-6 lg:grid-cols-[1fr_380px] lg:gap-6 lg:py-5 ${
+          !isDesktop && !isPlaying ? 'pb-[148px]' : ''
+        }`}
+      >
+        <section className="flex flex-col items-center justify-start gap-2 lg:gap-3">
+          {isDesktop && (
+            <div className="flex w-full max-w-[540px] flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-panel/80 px-4 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`rounded-md px-2 py-0.5 font-display text-xs font-bold ${
+                    isPlaying
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-sky-500/20 text-sky-300'
+                  }`}
+                >
+                  {isPlaying ? 'PLAYTEST MODE' : 'EDIT MODE'}
+                </span>
+                <span className="font-semibold text-slate-200">{studio.level.name}</span>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                {isPlaying
+                  ? 'Click xe mở mắt · R: Chơi lại · Esc: Sửa màn'
+                  : 'Chuột trái: Đặt · Kéo: Vẽ · Chuột phải: Xóa'}
               </span>
-              <span className="font-semibold text-slate-200">{studio.level.name}</span>
             </div>
-            <span className="text-[11px] text-slate-400">
-              {isPlaying
-                ? 'Click xe mở mắt · R: Chơi lại · Esc: Sửa màn'
-                : 'Chuột trái: Đặt · Kéo: Vẽ · Chuột phải: Xóa'}
-            </span>
-          </div>
+          )}
 
           {isPlaying && playtest.gameState ? (
             <div className="flex w-full flex-col items-center">
@@ -181,62 +192,123 @@ function EditorStudio({
                 selectedPos={studio.selectedPos}
                 selectedTunnelId={studio.selectedTunnelId}
                 highlightPositions={highlightPositions}
+                compactBottom={!isDesktop}
                 onApplyToolAt={studio.applyToolAt}
                 onSelectTunnel={(id) => {
                   studio.setSelectedTunnelId(id);
                   studio.setSelectedPos(null);
                 }}
               />
-              <DockAndBoosters
-                boosters={studio.level.boosters}
-                onUpdateBoosters={studio.updateBoosters}
-              />
+              {isDesktop ? (
+                <DockAndBoosters
+                  boosters={studio.level.boosters}
+                  onUpdateBoosters={studio.updateBoosters}
+                />
+              ) : (
+                /* Compact live 6-color ÷3 tally pill right under the map on mobile */
+                <div className="mt-2.5 flex w-full max-w-[540px] flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-studio-border bg-studio-panel/90 px-3 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {CAR_COLORS.map((color) => {
+                      const b = studio.validation.colorCounts[color];
+                      if (b.total === 0) return null;
+                      const ok = b.remainder === 0;
+                      return (
+                        <span
+                          key={color}
+                          className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-bold tabular-nums ${
+                            ok
+                              ? 'border-studio-border bg-studio-bg text-slate-100'
+                              : 'border-rose-400/70 bg-rose-500/20 text-rose-200'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-white/70"
+                            style={{ backgroundColor: COLOR_META[color].hex }}
+                          />
+                          <span>{b.total}</span>
+                        </span>
+                      );
+                    })}
+                    {studio.validation.totalCars === 0 && (
+                      <span className="text-slate-400">Chưa có xe · Chạm ô trên lưới để vẽ</span>
+                    )}
+                  </div>
+                  <span className="font-semibold text-slate-300 tabular-nums">
+                    Mở mắt: <strong className="text-sky-300">{studio.validation.openCarsAtStart}</strong>
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </section>
 
-        <aside className="flex flex-col gap-4">
-          {isPlaying && playtest.gameState ? (
-            <PlaytestSidebar
-              gameState={playtest.gameState}
-              remainingCars={playtest.remainingCars}
-              logs={playtest.logs}
-              sampleLevels={studio.sampleLevels}
-              onReset={handleResetPlaytest}
-              onExitPlaytest={handleExitPlaytest}
-              onToggleUnlimited={playtest.toggleUnlimitedBoosters}
-              onSwitchSample={handleSwitchSampleInPlaytest}
-            />
-          ) : (
-            <>
-              <AssetSidebar
-                activeTool={studio.activeTool}
-                onSelectTool={studio.setActiveTool}
-                onClearBoard={studio.clearBoard}
+        {(isDesktop || isPlaying) && (
+          <aside className="flex flex-col gap-4">
+            {isPlaying && playtest.gameState ? (
+              <PlaytestSidebar
+                gameState={playtest.gameState}
+                remainingCars={playtest.remainingCars}
+                logs={playtest.logs}
+                sampleLevels={studio.sampleLevels}
+                onReset={handleResetPlaytest}
+                onExitPlaytest={handleExitPlaytest}
+                onToggleUnlimited={playtest.toggleUnlimitedBoosters}
+                onSwitchSample={handleSwitchSampleInPlaytest}
               />
+            ) : (
+              <>
+                <AssetSidebar
+                  activeTool={studio.activeTool}
+                  onSelectTool={studio.setActiveTool}
+                  onClearBoard={studio.clearBoard}
+                />
 
-              <CellInspector
-                level={studio.level}
-                selectedPos={studio.selectedPos}
-                selectedTunnelId={studio.selectedTunnelId}
-                onUpdateCell={studio.updateSelectedCell}
-                onUpdateTunnel={studio.updateLockedTunnel}
-                onRemoveTunnel={studio.removeLockedTunnel}
-                onClearSelection={() => {
-                  studio.setSelectedPos(null);
-                  studio.setSelectedTunnelId(null);
-                }}
-              />
+                <CellInspector
+                  level={studio.level}
+                  selectedPos={studio.selectedPos}
+                  selectedTunnelId={studio.selectedTunnelId}
+                  onUpdateCell={studio.updateSelectedCell}
+                  onUpdateTunnel={studio.updateLockedTunnel}
+                  onRemoveTunnel={studio.removeLockedTunnel}
+                  onClearSelection={() => {
+                    studio.setSelectedPos(null);
+                    studio.setSelectedTunnelId(null);
+                  }}
+                />
 
-              <ValidatorPanel
-                report={studio.validation}
-                onAutoBalance={studio.runAutoBalance}
-                onHighlightPositions={setHighlightPositions}
-              />
-            </>
-          )}
-        </aside>
+                <ValidatorPanel
+                  report={studio.validation}
+                  onAutoBalance={studio.runAutoBalance}
+                  onHighlightPositions={setHighlightPositions}
+                />
+              </>
+            )}
+          </aside>
+        )}
       </main>
+
+      {/* Mobile / Portrait Sticky Quick-Paint Asset Dock + Slide-up Drawers */}
+      {!isDesktop && !isPlaying && (
+        <MobileEditorDock
+          level={studio.level}
+          activeTool={studio.activeTool}
+          selectedPos={studio.selectedPos}
+          selectedTunnelId={studio.selectedTunnelId}
+          validation={studio.validation}
+          onSelectTool={studio.setActiveTool}
+          onClearBoard={studio.clearBoard}
+          onUpdateCell={studio.updateSelectedCell}
+          onUpdateTunnel={studio.updateLockedTunnel}
+          onRemoveTunnel={studio.removeLockedTunnel}
+          onClearSelection={() => {
+            studio.setSelectedPos(null);
+            studio.setSelectedTunnelId(null);
+          }}
+          onAutoBalance={studio.runAutoBalance}
+          onHighlightPositions={setHighlightPositions}
+          onUpdateBoosters={studio.updateBoosters}
+        />
+      )}
 
       <LevelManagerModal
         open={levelsModalOpen}
@@ -266,7 +338,9 @@ function EditorStudio({
       {studio.toast && (
         <div
           role="status"
-          className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-2xl backdrop-blur ${
+          className={`fixed left-1/2 z-50 w-[max-content] max-w-[92vw] -translate-x-1/2 rounded-xl border px-4 py-2 text-center text-xs font-semibold shadow-2xl backdrop-blur ${
+            !isDesktop && !isPlaying ? 'bottom-[154px]' : 'bottom-5'
+          } ${
             studio.toast.tone === 'success'
               ? 'border-emerald-400/50 bg-emerald-950/90 text-emerald-100'
               : studio.toast.tone === 'error'
