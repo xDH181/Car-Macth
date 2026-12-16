@@ -3,3 +3,4 @@
 | Type | Gate | Name | Commit | Backup Ref | Date | Notes |
 |:---|:---:|:---|:---|:---|:---:|:---|
 | Discovery | 0 | Product Brief Approved | pre-init | none | 2026-12-16 | Approved PRODUCT_BRIEF.md with 5 confirmed scope decisions |
+| Auto | 1 | Architecture, Scaffold & Sprite Pipeline | b446167dd8d3ac345ace60dd3e51089ce5142e22 | backup/auto-1 | 2026-12-16 21:25:30 | Passed Gate Backup |
