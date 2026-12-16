@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, BarChart3 } from 'lucide-react';
+import { AnalyticsDashboard } from './components/dashboard/AnalyticsDashboard';
 import { AssetSidebar } from './components/editor/AssetSidebar';
 import { CellInspector } from './components/editor/CellInspector';
 import { ValidatorPanel } from './components/editor/ValidatorPanel';
@@ -14,44 +14,8 @@ import { BoardGrid } from './components/stage/BoardGrid';
 import { DockAndBoosters } from './components/stage/DockAndBoosters';
 import type { LevelDefinition } from './engine';
 import { buildRouteUrl, useHashRoute } from './hooks/useHashRoute';
-import { fetchPlayAttempts, isCloudSyncEnabled } from './services/playtestRepository';
 import { usePlaytestController } from './state/usePlaytestController';
 import { useStudioStore } from './state/useStudioStore';
-
-function DashboardPlaceholder({ onBackToEditor }: { onBackToEditor: () => void }) {
-  const [count, setCount] = useState<number | null>(null);
-  const cloud = isCloudSyncEnabled();
-
-  useEffect(() => {
-    void fetchPlayAttempts().then((res) => setCount(res.attempts.length));
-  }, []);
-
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-studio-bg p-6 text-slate-100">
-      <div className="w-full max-w-lg space-y-5 rounded-3xl border border-studio-border bg-studio-panel p-7 text-center shadow-2xl">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40">
-          <BarChart3 className="h-7 w-7" />
-        </div>
-        <h1 className="font-display text-2xl font-bold text-white">
-          Analytics Dashboard (/#/dashboard)
-        </h1>
-        <p className="text-sm leading-relaxed text-slate-300">
-          Dữ liệu chơi thử đang được ghi nhận tự động ({cloud ? 'Supabase Cloud' : 'Local Demo Mode'}).
-          Hiện đã ghi nhận <strong className="text-sky-300 tabular-nums">{count ?? '...'}</strong> lượt chơi thử.
-          Toàn bộ biểu đồ phân tích độ khó, bảng theo người chơi, bộ lọc &amp; Export CSV sẽ được mở khóa ở <strong>Gate 7</strong>!
-        </p>
-        <button
-          type="button"
-          onClick={onBackToEditor}
-          className="inline-flex h-11 items-center gap-2 rounded-xl bg-sky-500 px-5 font-display text-sm font-bold text-slate-950 hover:bg-sky-400"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Quay lại Level Designer</span>
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function EditorStudio({
   onOpenPlayerPortal,
@@ -326,7 +290,12 @@ export default function App() {
     return <PlayerPortal />;
   }
   if (route === 'dashboard') {
-    return <DashboardPlaceholder onBackToEditor={() => navigate('editor')} />;
+    return (
+      <AnalyticsDashboard
+        onBackToEditor={() => navigate('editor')}
+        onOpenPlayerPortal={() => navigate('play')}
+      />
+    );
   }
   return (
     <EditorStudio
