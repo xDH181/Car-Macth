@@ -1,8 +1,14 @@
+import { useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  CopyPlus,
+  Download,
   FolderOpen,
+  Minus,
   Pencil,
   Play,
+  Plus,
   Redo2,
   RotateCcw,
   Save,
@@ -19,6 +25,9 @@ import {
 interface TopBarProps {
   level: LevelDefinition;
   validation: ValidationReport;
+  savedCount: number;
+  isCurrentSaved: boolean;
+  hasUnsavedChanges: boolean;
   isPlaying: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -27,6 +36,8 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
+  onSaveAsNew: () => void;
+  onDownloadJson: () => void;
   onOpenLevelsModal: () => void;
   onStartPlaytest: () => void;
   onStopPlaytest: () => void;
@@ -36,6 +47,9 @@ interface TopBarProps {
 export function TopBar({
   level,
   validation,
+  savedCount,
+  isCurrentSaved,
+  hasUnsavedChanges,
   isPlaying,
   canUndo,
   canRedo,
@@ -44,12 +58,43 @@ export function TopBar({
   onUndo,
   onRedo,
   onSave,
+  onSaveAsNew,
+  onDownloadJson,
   onOpenLevelsModal,
   onStartPlaytest,
   onStopPlaytest,
   onResetPlaytest,
 }: TopBarProps) {
   const errCount = validation.issues.filter((i) => i.severity === 'error').length;
+  const [rowsDraft, setRowsDraft] = useState(String(level.rows));
+  const [colsDraft, setColsDraft] = useState(String(level.cols));
+
+  useEffect(() => {
+    setRowsDraft(String(level.rows));
+    setColsDraft(String(level.cols));
+  }, [level.rows, level.cols]);
+
+  const commitRows = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isNaN(parsed)) {
+      setRowsDraft(String(level.rows));
+      return;
+    }
+    const clamped = Math.max(MIN_GRID_SIZE, Math.min(MAX_GRID_SIZE, parsed));
+    setRowsDraft(String(clamped));
+    if (clamped !== level.rows) onChangeSize(clamped, level.cols);
+  };
+
+  const commitCols = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isNaN(parsed)) {
+      setColsDraft(String(level.cols));
+      return;
+    }
+    const clamped = Math.max(MIN_GRID_SIZE, Math.min(MAX_GRID_SIZE, parsed));
+    setColsDraft(String(clamped));
+    if (clamped !== level.cols) onChangeSize(level.rows, clamped);
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-studio-border bg-studio-panel/95 backdrop-blur">
@@ -95,6 +140,11 @@ export function TopBar({
               >
                 <FolderOpen className="h-4 w-4 text-sky-300" />
                 <span>Màn chơi &amp; JSON</span>
+                {savedCount > 0 && (
+                  <span className="rounded-full bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 tabular-nums">
+                    {savedCount}
+                  </span>
+                )}
               </button>
             </>
           )}
@@ -104,31 +154,71 @@ export function TopBar({
         <div className="flex flex-wrap items-center gap-2">
           {!isPlaying && (
             <>
-              <div className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1 text-xs">
-                <span className="font-semibold text-slate-400">Lưới</span>
+              <div className="flex items-center gap-1 rounded-lg border border-studio-border bg-studio-bg px-2 py-1 text-xs">
+                <span className="mr-0.5 font-semibold text-slate-400">Lưới</span>
+                <button
+                  type="button"
+                  aria-label="Giảm số hàng M"
+                  disabled={level.rows <= MIN_GRID_SIZE}
+                  onClick={() => onChangeSize(level.rows - 1, level.cols)}
+                  className="flex h-7 w-7 items-center justify-center rounded bg-studio-elevated text-slate-200 hover:bg-sky-500/25 disabled:opacity-35"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   aria-label="Số hàng M"
-                  min={MIN_GRID_SIZE}
-                  max={MAX_GRID_SIZE}
-                  value={level.rows}
-                  onChange={(e) =>
-                    onChangeSize(Number(e.target.value) || level.rows, level.cols)
-                  }
-                  className="w-11 rounded bg-studio-panel py-0.5 text-center font-bold text-white tabular-nums"
+                  value={rowsDraft}
+                  onChange={(e) => setRowsDraft(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                  onBlur={() => commitRows(rowsDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitRows(rowsDraft);
+                  }}
+                  className="w-8 rounded bg-studio-panel py-0.5 text-center font-bold text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-sky-400"
                 />
-                <span className="text-slate-400">×</span>
+                <button
+                  type="button"
+                  aria-label="Tăng số hàng M"
+                  disabled={level.rows >= MAX_GRID_SIZE}
+                  onClick={() => onChangeSize(level.rows + 1, level.cols)}
+                  className="flex h-7 w-7 items-center justify-center rounded bg-studio-elevated text-slate-200 hover:bg-sky-500/25 disabled:opacity-35"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+
+                <span className="px-0.5 font-bold text-slate-400">×</span>
+
+                <button
+                  type="button"
+                  aria-label="Giảm số cột N"
+                  disabled={level.cols <= MIN_GRID_SIZE}
+                  onClick={() => onChangeSize(level.rows, level.cols - 1)}
+                  className="flex h-7 w-7 items-center justify-center rounded bg-studio-elevated text-slate-200 hover:bg-sky-500/25 disabled:opacity-35"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   aria-label="Số cột N"
-                  min={MIN_GRID_SIZE}
-                  max={MAX_GRID_SIZE}
-                  value={level.cols}
-                  onChange={(e) =>
-                    onChangeSize(level.rows, Number(e.target.value) || level.cols)
-                  }
-                  className="w-11 rounded bg-studio-panel py-0.5 text-center font-bold text-white tabular-nums"
+                  value={colsDraft}
+                  onChange={(e) => setColsDraft(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                  onBlur={() => commitCols(colsDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitCols(colsDraft);
+                  }}
+                  className="w-8 rounded bg-studio-panel py-0.5 text-center font-bold text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-sky-400"
                 />
+                <button
+                  type="button"
+                  aria-label="Tăng số cột N"
+                  disabled={level.cols >= MAX_GRID_SIZE}
+                  onClick={() => onChangeSize(level.rows, level.cols + 1)}
+                  className="flex h-7 w-7 items-center justify-center rounded bg-studio-elevated text-slate-200 hover:bg-sky-500/25 disabled:opacity-35"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
               </div>
 
               <div className="flex items-center gap-1">
@@ -152,14 +242,54 @@ export function TopBar({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={onSave}
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/15 px-3 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
-              >
-                <Save className="h-4 w-4" />
-                <span>Lưu</span>
-              </button>
+              {/* Save Group: Save (Ctrl+S), Save As New, Download .json */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onSave}
+                  title="Lưu màn chơi vào trình duyệt (Ctrl+S)"
+                  className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition ${
+                    hasUnsavedChanges
+                      ? 'border-sky-400 bg-sky-500/25 text-white shadow-[0_0_12px_rgba(56,189,248,0.28)] hover:bg-sky-500/35'
+                      : isCurrentSaved
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                        : 'border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                  }`}
+                >
+                  {isCurrentSaved && !hasUnsavedChanges ? (
+                    <Check className="h-4 w-4 text-emerald-300" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>
+                    {hasUnsavedChanges
+                      ? 'Lưu*'
+                      : isCurrentSaved
+                        ? 'Đã lưu'
+                        : 'Lưu'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onSaveAsNew}
+                  title="Lưu thành bản mới (Save As) để giữ nhiều phiên bản"
+                  aria-label="Lưu thành bản mới"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-studio-border bg-studio-elevated text-slate-200 transition hover:border-sky-400/60 hover:text-sky-200"
+                >
+                  <CopyPlus className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onDownloadJson}
+                  title="Tải xuống file màn chơi (.json)"
+                  aria-label="Tải file JSON"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-studio-border bg-studio-elevated text-slate-200 transition hover:border-emerald-400/60 hover:text-emerald-200"
+                >
+                  <Download className="h-4 w-4" />
+                </button>
+              </div>
 
               <div
                 className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold tabular-nums md:flex ${

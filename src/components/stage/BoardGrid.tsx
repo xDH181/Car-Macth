@@ -63,7 +63,10 @@ export function BoardGrid({
       direction: activeTool.direction,
       mouthPos: hoverPos,
       length: activeTool.length,
-      bodyCars: Array.from({ length: activeTool.length - 1 }, () => activeTool.color),
+      bodyCars: Array.from({ length: activeTool.length - 1 }, () => ({
+        kind: 'car' as const,
+        color: activeTool.color,
+      })),
       tailQueue: [],
     };
     const valid = canPlaceLongTunnel(level, candidate);
@@ -77,16 +80,16 @@ export function BoardGrid({
 
   return (
     <div
-      className="relative flex flex-col items-center select-none"
+      className="relative flex w-full max-w-[540px] flex-col items-center select-none"
       onPointerUp={() => setIsPointerDown(false)}
       onPointerLeave={() => {
         setIsPointerDown(false);
         setHoverPos(null);
       }}
     >
-      {/* Sidewalk + Warm Curb Playfield Frame (matching Example Maps LV5/LV31/LV37) */}
+      {/* Sidewalk + Warm Curb Playfield Frame (flush width with dock, matching Example Maps) */}
       <div
-        className="relative rounded-t-3xl border-4 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
+        className="relative flex w-full justify-center rounded-t-3xl border-4 border-b-0 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
         style={{
           backgroundImage:
             'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px), radial-gradient(rgba(30,27,75,0.08) 1px, transparent 1px)',
@@ -98,8 +101,7 @@ export function BoardGrid({
         <div
           className="relative overflow-hidden rounded-2xl border-[3px] border-[#d7b49e] bg-[#3b405e] shadow-inner"
           style={{
-            width: `${gridWidth}px`,
-            maxWidth: '100%',
+            width: `min(${gridWidth}px, 100%)`,
             aspectRatio: `${level.cols} / ${level.rows}`,
           }}
         >

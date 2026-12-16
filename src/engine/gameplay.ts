@@ -189,15 +189,25 @@ export function applyBoardDepartureEffects(
       }
       const footprint = getLongTunnelCells(tunnel);
       const revealedPositions: GridPos[] = [];
-      // First L - 1 cells become cars directly on the grid
+      // First L - 1 cells reveal cars (optionally keyed) OR blind boxes (optionally hiding keyed cars)
       for (let i = 0; i < footprint.length - 1; i++) {
         const p = footprint[i];
-        const carColor: CarColor = tunnel.bodyCars[i] ?? tunnel.color;
-        cells[p.row][p.col] = {
-          kind: 'car',
-          id: allocId(),
-          color: carColor,
-        };
+        const bodyItem = tunnel.bodyCars[i];
+        if (bodyItem && bodyItem.kind === 'blind_box') {
+          cells[p.row][p.col] = {
+            kind: 'blind_box',
+            id: allocId(),
+            hiddenColor: bodyItem.hiddenColor ?? tunnel.color,
+            hiddenKeyColor: bodyItem.hiddenKeyColor,
+          };
+        } else {
+          cells[p.row][p.col] = {
+            kind: 'car',
+            id: allocId(),
+            color: bodyItem ? bodyItem.color : tunnel.color,
+            keyColor: bodyItem?.keyColor,
+          };
+        }
         revealedPositions.push(p);
       }
       // Last cell (tailPos) becomes a Single Tunnel pointing toward the tunnel mouth
@@ -206,7 +216,7 @@ export function applyBoardDepartureEffects(
         kind: 'single_tunnel',
         id: allocId(),
         direction: tunnel.direction,
-        queue: [...tunnel.tailQueue],
+        queue: tunnel.tailQueue.map((q) => ({ ...q })),
       };
       events.push({
         type: 'tunnel_unlocked',
@@ -231,12 +241,13 @@ export function applyBoardDepartureEffects(
       if (lockedMap.has(posKey(exitPos))) continue;
       if (cells[exitPos.row][exitPos.col].kind !== 'empty') continue;
 
-      const spawnedColor = cell.queue.shift()!;
+      const spawned = cell.queue.shift()!;
       const carId = allocId();
       cells[exitPos.row][exitPos.col] = {
         kind: 'car',
         id: carId,
-        color: spawnedColor,
+        color: spawned.color,
+        keyColor: spawned.keyColor,
       };
       events.push({
         type: 'tunnel_spawned',
@@ -244,7 +255,8 @@ export function applyBoardDepartureEffects(
         from: { row: r, col: c },
         to: exitPos,
         carId,
-        color: spawnedColor,
+        color: spawned.color,
+        keyColor: spawned.keyColor,
       });
     }
   }

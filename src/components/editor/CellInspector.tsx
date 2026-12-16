@@ -1,13 +1,21 @@
-import { Plus, Trash2, X } from 'lucide-react';
+import { KeyRound, Plus, Trash2, X } from 'lucide-react';
 import {
   CAR_COLORS,
   COLOR_META,
   TUNNEL_DIRECTIONS,
   getKeySpriteUrl,
+  getObstacleSpriteUrl,
   type CarColor,
   type Direction,
 } from '../../assets/spriteCatalog';
-import type { CellEntity, GridPos, LevelDefinition, LockedLongTunnel } from '../../engine';
+import type {
+  CellEntity,
+  GridPos,
+  LevelDefinition,
+  LockedLongTunnel,
+  LongTunnelBodyItem,
+  TunnelCarItem,
+} from '../../engine';
 
 interface CellInspectorProps {
   level: LevelDefinition;
@@ -28,6 +36,23 @@ const DIR_VI: Record<Direction, string> = {
   right: 'Phải',
   up: 'Lên',
 };
+
+function nextColor(curr: CarColor): CarColor {
+  const idx = CAR_COLORS.indexOf(curr);
+  return CAR_COLORS[(idx + 1) % CAR_COLORS.length];
+}
+
+function nextOptionalColor(curr: CarColor | null): CarColor | null {
+  if (curr === null) return CAR_COLORS[0];
+  const idx = CAR_COLORS.indexOf(curr);
+  return idx === CAR_COLORS.length - 1 ? null : CAR_COLORS[idx + 1];
+}
+
+function nextKeyColor(curr: CarColor | undefined): CarColor | undefined {
+  if (!curr) return CAR_COLORS[0];
+  const idx = CAR_COLORS.indexOf(curr);
+  return idx === CAR_COLORS.length - 1 ? undefined : CAR_COLORS[idx + 1];
+}
 
 function ColorRow({
   value,
@@ -71,76 +96,296 @@ function ColorRow({
   );
 }
 
-function QueueEditor({
+function KeyPickerRow({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: CarColor | undefined;
+  onChange: (kc: CarColor | undefined) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="text-[11px] font-semibold text-slate-300">{label}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
+            !value
+              ? 'border-sky-400 bg-sky-500/20 text-white'
+              : 'border-studio-border bg-studio-bg text-slate-300'
+          }`}
+        >
+          Không
+        </button>
+        {CAR_COLORS.map((kc) => (
+          <button
+            key={kc}
+            type="button"
+            title={`Chìa khóa màu ${COLOR_META[kc].labelVi}`}
+            onClick={() => onChange(kc)}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
+              value === kc
+                ? 'border-amber-300 bg-amber-500/25'
+                : 'border-studio-border bg-studio-bg hover:border-slate-500'
+            }`}
+          >
+            <img
+              src={getKeySpriteUrl(kc)}
+              alt={COLOR_META[kc].labelVi}
+              className="h-5 w-5 object-contain"
+            />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Queue editor for Single Tunnels (and tail Single Tunnel of a Locked Long Tunnel):
+ * Supports Cars + optional Key on each car. Blind Boxes are disallowed per game rules.
+ */
+function TunnelQueueEditor({
   title,
   items,
   onChange,
-  fixedLength,
 }: {
   title: string;
-  items: CarColor[];
-  onChange: (next: CarColor[]) => void;
-  fixedLength?: boolean;
+  items: TunnelCarItem[];
+  onChange: (next: TunnelCarItem[]) => void;
 }) {
-  const cycleColor = (idx: number) => {
-    const next = [...items];
-    const currIdx = CAR_COLORS.indexOf(next[idx]);
-    next[idx] = CAR_COLORS[(currIdx + 1) % CAR_COLORS.length];
+  const updateItem = (idx: number, patch: Partial<TunnelCarItem>) => {
+    const next = items.map((item, i) => (i === idx ? { ...item, ...patch } : item));
     onChange(next);
   };
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-slate-300">
           {title} ({items.length})
         </span>
-        {!fixedLength && (
-          <button
-            type="button"
-            onClick={() => onChange([...items, 'red'])}
-            className="flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-          >
-            <Plus className="h-3 w-3" /> Thêm xe
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onChange([...items, { color: 'red' }])}
+          className="flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+        >
+          <Plus className="h-3 w-3" /> Thêm xe
+        </button>
       </div>
 
       {items.length === 0 ? (
         <p className="text-[11px] italic text-slate-400">Chưa có xe nào trong hàng đợi.</p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
-          {items.map((color, idx) => (
+          {items.map((item, idx) => (
             <div
               key={idx}
-              className="flex items-center gap-1 rounded-lg border border-studio-border bg-studio-bg px-1.5 py-1"
+              className="flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-bg px-2 py-1"
             >
               <button
                 type="button"
-                title="Bấm để đổi màu xe"
-                onClick={() => cycleColor(idx)}
+                title={`Xe #${idx + 1}: ${COLOR_META[item.color].labelVi} (bấm để đổi màu)`}
+                onClick={() => updateItem(idx, { color: nextColor(item.color) })}
                 className="flex items-center gap-1 text-[11px] font-semibold text-white"
               >
                 <span
                   className="h-4 w-4 rounded-full border border-white/60"
-                  style={{ backgroundColor: COLOR_META[color].hex }}
+                  style={{ backgroundColor: COLOR_META[item.color].hex }}
                 />
                 <span className="tabular-nums text-slate-300">#{idx + 1}</span>
               </button>
-              {!fixedLength && (
-                <button
-                  type="button"
-                  title="Xóa xe này"
-                  onClick={() => onChange(items.filter((_, i) => i !== idx))}
-                  className="text-slate-400 hover:text-rose-400"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
+
+              <button
+                type="button"
+                title={
+                  item.keyColor
+                    ? `Đang cầm khóa ${COLOR_META[item.keyColor].labelVi} (bấm đổi/gỡ khóa)`
+                    : 'Bấm để gắn Chìa khóa cho xe này'
+                }
+                onClick={() => updateItem(idx, { keyColor: nextKeyColor(item.keyColor) })}
+                className={`flex h-6 w-6 items-center justify-center rounded border transition ${
+                  item.keyColor
+                    ? 'border-amber-400/60 bg-amber-500/20'
+                    : 'border-studio-border bg-studio-panel text-slate-400 hover:text-amber-300'
+                }`}
+              >
+                {item.keyColor ? (
+                  <img
+                    src={getKeySpriteUrl(item.keyColor)}
+                    alt={`Khóa ${COLOR_META[item.keyColor].labelVi}`}
+                    className="h-4 w-4 object-contain"
+                  />
+                ) : (
+                  <KeyRound className="h-3 w-3" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                title="Xóa xe này"
+                onClick={() => onChange(items.filter((_, i) => i !== idx))}
+                className="text-slate-400 hover:text-rose-400"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Body editor for the (L - 1) cells inside a Locked Long Tunnel:
+ * Each slot can be EITHER a Car (with optional Key) OR a Blind Box (with optional hidden Key).
+ */
+function LongTunnelBodyEditor({
+  items,
+  onChange,
+}: {
+  items: LongTunnelBodyItem[];
+  onChange: (next: LongTunnelBodyItem[]) => void;
+}) {
+  const replaceAt = (idx: number, nextItem: LongTunnelBodyItem) => {
+    onChange(items.map((item, i) => (i === idx ? nextItem : item)));
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-[11px] font-semibold text-slate-300">
+        Thân hầm lộ ra khi mở khóa ({items.length} ô · hỗ trợ Xe có khóa &amp; Hộp mù)
+      </div>
+      <div className="space-y-1.5">
+        {items.map((item, idx) => {
+          const isBox = item.kind === 'blind_box';
+          const activeKey = isBox ? item.hiddenKeyColor : item.keyColor;
+          return (
+            <div
+              key={idx}
+              className="flex items-center justify-between gap-2 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5"
+            >
+              <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                Ô #{idx + 1}
+              </span>
+
+              {/* Toggle Car <-> Blind Box */}
+              <button
+                type="button"
+                title="Chuyển đổi giữa Xe và Hộp mù"
+                onClick={() => {
+                  if (isBox) {
+                    replaceAt(idx, {
+                      kind: 'car',
+                      color: item.hiddenColor ?? 'red',
+                      keyColor: item.hiddenKeyColor,
+                    });
+                  } else {
+                    replaceAt(idx, {
+                      kind: 'blind_box',
+                      hiddenColor: item.color,
+                      hiddenKeyColor: item.keyColor,
+                    });
+                  }
+                }}
+                className={`flex min-w-[78px] items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
+                  isBox
+                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                    : 'border-studio-border bg-studio-panel text-slate-200 hover:border-sky-400/60'
+                }`}
+              >
+                {isBox ? (
+                  <>
+                    <img
+                      src={getObstacleSpriteUrl('blind-box')}
+                      alt=""
+                      className="h-3.5 w-3.5 object-contain"
+                    />
+                    <span>Hộp mù</span>
+                  </>
+                ) : (
+                  <span>Xe</span>
+                )}
+              </button>
+
+              {/* Color selector button */}
+              <button
+                type="button"
+                title="Bấm để đổi màu xe"
+                onClick={() => {
+                  if (isBox) {
+                    replaceAt(idx, {
+                      ...item,
+                      hiddenColor: nextOptionalColor(item.hiddenColor),
+                    });
+                  } else {
+                    replaceAt(idx, {
+                      ...item,
+                      color: nextColor(item.color),
+                    });
+                  }
+                }}
+                className="flex min-w-[76px] items-center gap-1.5 rounded-md border border-studio-border bg-studio-panel px-2 py-1 text-[11px] font-semibold text-white hover:border-sky-400"
+              >
+                <span
+                  className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/60"
+                  style={{
+                    backgroundColor: isBox
+                      ? item.hiddenColor
+                        ? COLOR_META[item.hiddenColor].hex
+                        : '#f59e0b'
+                      : COLOR_META[item.color].hex,
+                  }}
+                />
+                <span className="truncate">
+                  {isBox
+                    ? item.hiddenColor
+                      ? COLOR_META[item.hiddenColor].labelVi
+                      : 'Auto'
+                    : COLOR_META[item.color].labelVi}
+                </span>
+              </button>
+
+              {/* Key toggle button */}
+              <button
+                type="button"
+                title={
+                  activeKey
+                    ? `Đang cầm khóa ${COLOR_META[activeKey].labelVi} (bấm đổi/gỡ khóa)`
+                    : 'Bấm để gắn Chìa khóa'
+                }
+                onClick={() => {
+                  const nextK = nextKeyColor(activeKey);
+                  if (isBox) {
+                    replaceAt(idx, { ...item, hiddenKeyColor: nextK });
+                  } else {
+                    replaceAt(idx, { ...item, keyColor: nextK });
+                  }
+                }}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition ${
+                  activeKey
+                    ? 'border-amber-400/60 bg-amber-500/20'
+                    : 'border-studio-border bg-studio-panel text-slate-400 hover:text-amber-300'
+                }`}
+              >
+                {activeKey ? (
+                  <img
+                    src={getKeySpriteUrl(activeKey)}
+                    alt={`Khóa ${COLOR_META[activeKey].labelVi}`}
+                    className="h-4 w-4 object-contain"
+                  />
+                ) : (
+                  <KeyRound className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -171,7 +416,7 @@ export function CellInspector({
           <strong className="text-slate-200">Hộp mù</strong>,{' '}
           <strong className="text-slate-200">Hầm đơn</strong> hoặc{' '}
           <strong className="text-slate-200">Hầm dài có khóa</strong> trên lưới (dùng công cụ{' '}
-          <em>Chọn ô</em>) để chỉnh màu xe ẩn, chìa khóa và danh sách xe trong hầm.
+          <em>Chọn ô</em>) để chỉnh màu xe ẩn, chìa khóa, hộp mù trong hầm dài và hàng đợi hầm.
         </p>
       </div>
     );
@@ -188,7 +433,7 @@ export function CellInspector({
             </h3>
             <p className="text-[11px] text-slate-400">
               Cửa khóa tại ({tunnel.mouthPos.row + 1}, {tunnel.mouthPos.col + 1}) ·{' '}
-              {tunnel.bodyCars.length} xe thân + {tunnel.tailQueue.length} xe hầm cuối
+              {tunnel.bodyCars.length} ô thân + {tunnel.tailQueue.length} xe hầm cuối
             </p>
           </div>
           <div className="flex items-center gap-1">
@@ -211,7 +456,9 @@ export function CellInspector({
         </div>
 
         <div className="space-y-2">
-          <div className="text-[11px] font-semibold text-slate-300">Màu khóa (khớp chìa khóa):</div>
+          <div className="text-[11px] font-semibold text-slate-300">
+            Màu khóa (khớp chìa khóa):
+          </div>
           <ColorRow
             value={tunnel.color}
             onChange={(c) => {
@@ -232,8 +479,10 @@ export function CellInspector({
               onChange={(e) => {
                 const nextLen = Math.max(2, Math.min(7, Number(e.target.value) || 2));
                 onUpdateTunnel(tunnel.id, (t) => {
-                  const body = [...t.bodyCars];
-                  while (body.length < nextLen - 1) body.push(t.color);
+                  const body: LongTunnelBodyItem[] = t.bodyCars.map((b) => ({ ...b }));
+                  while (body.length < nextLen - 1) {
+                    body.push({ kind: 'car', color: t.color });
+                  }
                   return {
                     ...t,
                     length: nextLen,
@@ -262,15 +511,13 @@ export function CellInspector({
           </select>
         </div>
 
-        <QueueEditor
-          title="Xe lộ ở phần thân khi mở khóa (bấm chip để đổi màu)"
+        <LongTunnelBodyEditor
           items={tunnel.bodyCars}
-          fixedLength
           onChange={(bodyCars) => onUpdateTunnel(tunnel.id, (t) => ({ ...t, bodyCars }))}
         />
 
-        <QueueEditor
-          title="Hàng đợi Hầm đơn ở ô cuối (số hiển thị trên đỉnh)"
+        <TunnelQueueEditor
+          title="Hầm đơn ô cuối (chỉ xe thường/xe khóa)"
           items={tunnel.tailQueue}
           onChange={(tailQueue) => onUpdateTunnel(tunnel.id, (t) => ({ ...t, tailQueue }))}
         />
@@ -319,68 +566,44 @@ export function CellInspector({
               }}
             />
           </div>
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-semibold text-slate-300">
-              Chìa khóa gắn trên xe (mở Hầm dài cùng màu):
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateCell(selectedPos, (prev) =>
-                    prev.kind === 'car' ? { ...prev, keyColor: undefined } : prev,
-                  )
-                }
-                className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
-                  !cell.keyColor
-                    ? 'border-sky-400 bg-sky-500/20 text-white'
-                    : 'border-studio-border bg-studio-bg text-slate-300'
-                }`}
-              >
-                Không
-              </button>
-              {CAR_COLORS.map((kc) => (
-                <button
-                  key={kc}
-                  type="button"
-                  onClick={() =>
-                    onUpdateCell(selectedPos, (prev) =>
-                      prev.kind === 'car' ? { ...prev, keyColor: kc } : prev,
-                    )
-                  }
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg border ${
-                    cell.keyColor === kc
-                      ? 'border-amber-300 bg-amber-500/25'
-                      : 'border-studio-border bg-studio-bg hover:border-slate-500'
-                  }`}
-                >
-                  <img
-                    src={getKeySpriteUrl(kc)}
-                    alt={COLOR_META[kc].labelVi}
-                    className="h-5 w-5 object-contain"
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
+          <KeyPickerRow
+            label="Chìa khóa gắn trên xe (mở Hầm dài cùng màu):"
+            value={cell.keyColor}
+            onChange={(kc) =>
+              onUpdateCell(selectedPos, (prev) =>
+                prev.kind === 'car' ? { ...prev, keyColor: kc } : prev,
+              )
+            }
+          />
         </>
       )}
 
       {cell.kind === 'blind_box' && (
-        <div className="space-y-1.5">
-          <span className="text-[11px] font-semibold text-slate-300">
-            Màu xe ẩn bên trong Hộp mù:
-          </span>
-          <ColorRow
-            value={cell.hiddenColor}
-            allowNull
-            onChange={(c) =>
+        <>
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold text-slate-300">
+              Màu xe ẩn bên trong Hộp mù:
+            </span>
+            <ColorRow
+              value={cell.hiddenColor}
+              allowNull
+              onChange={(c) =>
+                onUpdateCell(selectedPos, (prev) =>
+                  prev.kind === 'blind_box' ? { ...prev, hiddenColor: c } : prev,
+                )
+              }
+            />
+          </div>
+          <KeyPickerRow
+            label="Chìa khóa ẩn trên xe bên trong Hộp mù:"
+            value={cell.hiddenKeyColor}
+            onChange={(kc) =>
               onUpdateCell(selectedPos, (prev) =>
-                prev.kind === 'blind_box' ? { ...prev, hiddenColor: c } : prev,
+                prev.kind === 'blind_box' ? { ...prev, hiddenKeyColor: kc } : prev,
               )
             }
           />
-        </div>
+        </>
       )}
 
       {cell.kind === 'single_tunnel' && (
@@ -408,8 +631,8 @@ export function CellInspector({
               ))}
             </div>
           </div>
-          <QueueEditor
-            title="Hàng đợi xe trong Hầm đơn (bấm chip để đổi màu)"
+          <TunnelQueueEditor
+            title="Hàng đợi xe Hầm đơn (có thể gắn khóa · không hộp mù)"
             items={cell.queue}
             onChange={(queue) =>
               onUpdateCell(selectedPos, (prev) =>

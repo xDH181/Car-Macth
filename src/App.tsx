@@ -82,11 +82,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleExitPlaytest, handleResetPlaytest, isPlaying, playtest]);
 
+  const isCurrentSaved = studio.savedLevels.some((l) => l.id === studio.level.id);
+
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-slate-50">
       <TopBar
         level={studio.level}
         validation={studio.validation}
+        savedCount={studio.savedLevels.length}
+        isCurrentSaved={isCurrentSaved}
+        hasUnsavedChanges={studio.hasUnsavedChanges}
         isPlaying={isPlaying}
         canUndo={studio.canUndo}
         canRedo={studio.canRedo}
@@ -95,6 +100,8 @@ export default function App() {
         onUndo={studio.editorUndo}
         onRedo={studio.editorRedo}
         onSave={studio.saveCurrentLevel}
+        onSaveAsNew={() => studio.saveAsNewLevel()}
+        onDownloadJson={studio.downloadLevelJson}
         onOpenLevelsModal={() => setLevelsModalOpen(true)}
         onStartPlaytest={handleEnterPlaytest}
         onStopPlaytest={handleExitPlaytest}
@@ -221,6 +228,7 @@ export default function App() {
         onImportJson={studio.importJsonText}
         onSelectLevel={studio.loadLevel}
         onCreateNew={() => studio.createNewCustomLevel()}
+        onSaveCurrent={studio.saveCurrentLevel}
         onDeleteSaved={studio.removeSaved}
         onClose={() => setLevelsModalOpen(false)}
       />

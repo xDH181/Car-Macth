@@ -9,10 +9,12 @@ import {
   deleteSavedLevel,
   getOpenCarPositions,
   getSampleLevels,
+  loadLastActiveLevel,
   loadSavedLevels,
   parseLevelJson,
   posKey,
   resizeLevel,
+  saveLastActiveLevel,
   saveLevelToStorage,
   serializeLevelJson,
   setCellEntity,
@@ -25,6 +27,8 @@ import {
   type GridPos,
   type LevelDefinition,
   type LockedLongTunnel,
+  type LongTunnelBodyItem,
+  type TunnelCarItem,
 } from '../engine';
 
 export type EditorTool =
@@ -55,17 +59,36 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function makeDefaultQueue(count: number, startColor: CarColor): CarColor[] {
+function makeDefaultTunnelQueue(count: number, startColor: CarColor): TunnelCarItem[] {
   const startIdx = CAR_COLORS.indexOf(startColor);
-  return Array.from({ length: count }, (_, i) => CAR_COLORS[(startIdx + i) % CAR_COLORS.length]);
+  return Array.from({ length: count }, (_, i) => ({
+    color: CAR_COLORS[(startIdx + i) % CAR_COLORS.length],
+  }));
+}
+
+function makeDefaultLongBody(count: number, startColor: CarColor): LongTunnelBodyItem[] {
+  const startIdx = CAR_COLORS.indexOf(startColor);
+  return Array.from({ length: count }, (_, i) => ({
+    kind: 'car',
+    color: CAR_COLORS[(startIdx + i) % CAR_COLORS.length],
+  }));
 }
 
 export function useStudioStore(isPlaying = false) {
   const sampleLevels = useMemo(() => getSampleLevels(), []);
   const [savedLevels, setSavedLevels] = useState<LevelDefinition[]>(() => loadSavedLevels());
-  const [level, setLevel] = useState<LevelDefinition>(() => cloneLevel(sampleLevels[0]));
+  const [level, setLevel] = useState<LevelDefinition>(() => {
+    const restored = loadLastActiveLevel();
+    return restored ? cloneLevel(restored) : cloneLevel(sampleLevels[0]);
+  });
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [undoStack, setUndoStack] = useState<LevelDefinition[]>([]);
   const [redoStack, setRedoStack] = useState<LevelDefinition[]>([]);
+
+  // Automatically persist active draft so refreshing the browser never loses work
+  useEffect(() => {
+    saveLastActiveLevel(level);
+  }, [level]);
 
   const [activeTool, setActiveTool] = useState<EditorTool>({ kind: 'car', color: 'red' });
   const [selectedPos, setSelectedPos] = useState<GridPos | null>(null);
@@ -91,6 +114,7 @@ export function useStudioStore(isPlaying = false) {
       if (next === prev) return prev;
       setUndoStack((stack) => [...stack.slice(-(MAX_UNDO_HISTORY - 1)), cloneLevel(prev)]);
       setRedoStack([]);
+      setHasUnsavedChanges(true);
       return next;
     });
   }, []);
@@ -210,7 +234,7 @@ export function useStudioStore(isPlaying = false) {
           kind: 'single_tunnel',
           id: makeId('tun'),
           direction: tool.direction,
-          queue: makeDefaultQueue(tool.defaultCount, 'blue'),
+          queue: makeDefaultTunnelQueue(tool.defaultCount, 'blue'),
         };
         commitLevelChange((prev) => setCellEntity(prev, pos, entity));
         setSelectedPos(pos);
@@ -225,8 +249,8 @@ export function useStudioStore(isPlaying = false) {
           direction: tool.direction,
           mouthPos: pos,
           length: tool.length,
-          bodyCars: makeDefaultQueue(tool.length - 1, tool.color),
-          tailQueue: makeDefaultQueue(tool.tailCount, tool.color),
+          bodyCars: makeDefaultLongBody(tool.length - 1, tool.color),
+          tailQueue: makeDefaultTunnelQueue(tool.tailCount, tool.color),
         };
         if (!canPlaceLongTunnel(level, candidate)) {
           showToast(
@@ -264,8 +288,8 @@ export function useStudioStore(isPlaying = false) {
       const updated = updater({
         ...existing,
         mouthPos: { ...existing.mouthPos },
-        bodyCars: [...existing.bodyCars],
-        tailQueue: [...existing.tailQueue],
+        bodyCars: existing.bodyCars.map((b) => ({ ...b })),
+        tailQueue: existing.tailQueue.map((q) => ({ ...q })),
       });
       if (!canPlaceLongTunnel(level, updated, tunnelId)) {
         showToast('Chiều dài hoặc hướng mới làm Hầm dài vượt biên hoặc chồng lấn.', 'error');
@@ -289,12 +313,10 @@ export function useStudioStore(isPlaying = false) {
     [commitLevelChange],
   );
 
-  const updateLevelName = useCallback(
-    (name: string) => {
-      setLevel((prev) => ({ ...prev, name, updatedAt: new Date().toISOString() }));
-    },
-    [],
-  );
+  const updateLevelName = useCallback((name: string) => {
+    setLevel((prev) => ({ ...prev, name, updatedAt: new Date().toISOString() }));
+    setHasUnsavedChanges(true);
+  }, []);
 
   const updateGridSize = useCallback(
     (rows: number, cols: number) => {
@@ -341,6 +363,7 @@ export function useStudioStore(isPlaying = false) {
       setRedoStack([]);
       setSelectedPos(null);
       setSelectedTunnelId(null);
+      setHasUnsavedChanges(false);
       if (message) showToast(message, 'info');
     },
     [showToast],
@@ -348,25 +371,64 @@ export function useStudioStore(isPlaying = false) {
 
   const createNewCustomLevel = useCallback(
     (rows = 7, cols = 7) => {
-      const fresh = createBlankLevel(makeId('custom'), `Màn tùy chỉnh ${savedLevels.length + 1}`, rows, cols);
+      const fresh = createBlankLevel(
+        makeId('custom'),
+        `Màn tùy chỉnh ${savedLevels.length + 1}`,
+        rows,
+        cols,
+      );
       loadLevel(fresh, 'Đã tạo bản đồ trống mới.');
+      setHasUnsavedChanges(true);
     },
     [loadLevel, savedLevels.length],
   );
 
   const saveCurrentLevel = useCallback(() => {
     const toSave = cloneLevel(level);
-    // If editing a built-in sample, save as a new custom copy so sample stays pristine
+    toSave.name = toSave.name.trim() || `Màn tùy chỉnh ${savedLevels.length + 1}`;
+    // If editing a built-in sample, save as a new custom copy so the sample stays pristine
     if (toSave.id.startsWith('sample-')) {
       toSave.id = makeId('custom');
       if (!toSave.name.includes('(Bản sửa)')) {
         toSave.name = `${toSave.name} (Bản sửa)`;
       }
-      setLevel(toSave);
     }
     const updated = saveLevelToStorage(toSave);
+    setLevel(toSave);
     setSavedLevels(updated);
-    showToast(`Đã lưu "${toSave.name}" vào trình duyệt!`, 'success');
+    setHasUnsavedChanges(false);
+    showToast(`Đã lưu "${toSave.name}" (${updated.length} màn đã lưu)!`, 'success');
+  }, [level, savedLevels.length, showToast]);
+
+  const saveAsNewLevel = useCallback(
+    (customName?: string) => {
+      const toSave = cloneLevel(level);
+      toSave.id = makeId('custom');
+      const fallback = `${toSave.name.trim() || 'Màn mới'} (Bản ${savedLevels.length + 1})`;
+      toSave.name = customName?.trim() || fallback;
+      const updated = saveLevelToStorage(toSave);
+      setLevel(toSave);
+      setSavedLevels(updated);
+      setHasUnsavedChanges(false);
+      showToast(`Đã lưu thành bản mới "${toSave.name}"!`, 'success');
+    },
+    [level, savedLevels.length, showToast],
+  );
+
+  const downloadLevelJson = useCallback(() => {
+    const json = serializeLevelJson(level);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const slug = (level.name || level.id)
+      .toLowerCase()
+      .replace(/[^a-z0-9\u00C0-\u1EF9]+/gi, '-')
+      .replace(/^-+|-+$/g, '');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug || level.id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Đã tải xuống file "${slug || level.id}.json"`, 'success');
   }, [level, showToast]);
 
   const removeSaved = useCallback(
@@ -393,10 +455,15 @@ export function useStudioStore(isPlaying = false) {
     [loadLevel, showToast],
   );
 
-  // Keyboard shortcuts for Edit Mode (Ctrl+Z / Ctrl+Y) — disabled while Playtesting
+  // Keyboard shortcuts for Edit Mode (Ctrl+S, Ctrl+Z, Ctrl+Y) — disabled while Playtesting
   useEffect(() => {
     if (isPlaying) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveCurrentLevel();
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -417,12 +484,13 @@ export function useStudioStore(isPlaying = false) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editorRedo, editorUndo, isPlaying]);
+  }, [editorRedo, editorUndo, isPlaying, saveCurrentLevel]);
 
   return {
     level,
     sampleLevels,
     savedLevels,
+    hasUnsavedChanges,
     validation,
     openCarKeys,
     lockedTunnelMap,
@@ -448,6 +516,8 @@ export function useStudioStore(isPlaying = false) {
     loadLevel,
     createNewCustomLevel,
     saveCurrentLevel,
+    saveAsNewLevel,
+    downloadLevelJson,
     removeSaved,
     exportJsonText,
     importJsonText,

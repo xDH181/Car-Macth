@@ -10,6 +10,7 @@ import {
   type GameState,
   type GridPos,
   HOLDING_BAY_CAPACITY,
+  PUSH_OUT_BATCH_SIZE,
   type PlayEvent,
 } from './types';
 
@@ -144,8 +145,8 @@ export function useShuffle(
 }
 
 /**
- * Booster 3: Push Out — moves up to 3 cars from the left/front of the waiting dock
- * into the temporary 3-slot Holding Bay below the dock (per Whiteboard).
+ * Booster 3: Push Out — moves up to 3 cars (or fewer if dock/free space < 3) from the
+ * left/front of the waiting dock into the 7-slot Holding Bay below the dock.
  */
 export function usePushOut(state: GameState): ActionResult {
   if (state.status !== 'playing') {
@@ -160,7 +161,7 @@ export function usePushOut(state: GameState): ActionResult {
       state,
       changed: false,
       events: [],
-      error: 'Khay tạm (tối đa 3 xe) đã đầy.',
+      error: `Khay tạm (tối đa ${HOLDING_BAY_CAPACITY} xe) đã đầy.`,
     };
   }
   if (state.dock.length === 0) {
@@ -173,7 +174,7 @@ export function usePushOut(state: GameState): ActionResult {
   }
 
   const snapshot = createSnapshot(state);
-  const count = Math.min(freeBaySlots, state.dock.length);
+  const count = Math.min(PUSH_OUT_BATCH_SIZE, freeBaySlots, state.dock.length);
   const moved = state.dock.slice(0, count).map((c) => ({ ...c }));
   const remainingDock = state.dock.slice(count).map((c) => ({ ...c }));
   const nextHolding = [...state.holdingBay.map((c) => ({ ...c })), ...moved];
@@ -324,19 +325,34 @@ export function useMagnet(state: GameState): ActionResult {
     }
   }
 
-  // Source 4: Single tunnel queues (fallback)
+  // Source 4: Single tunnel queues (fallback — also preserves/triggers keyColor if pulled car held a key)
   for (let r = 0; r < state.rows && remaining > 0; r++) {
     for (let c = 0; c < state.cols && remaining > 0; c++) {
       const cell = nextCells[r][c];
       if (cell.kind === 'single_tunnel') {
         while (remaining > 0) {
-          const qi = cell.queue.indexOf(targetColor);
+          const qi = cell.queue.findIndex((item) => item.color === targetColor);
           if (qi === -1) break;
-          cell.queue.splice(qi, 1);
+          const [pulledItem] = cell.queue.splice(qi, 1);
           const carId = allocId();
           pulledSources.push({ from: 'single_tunnel', pos: { row: r, col: c }, carId });
           pulledCarIds.push(carId);
           remaining--;
+
+          if (pulledItem.keyColor) {
+            const res = applyBoardDepartureEffects(
+              state.rows,
+              state.cols,
+              nextCells,
+              nextLocked,
+              { row: r, col: c },
+              pulledItem.keyColor,
+              allocId,
+              events,
+            );
+            nextCells = res.cells;
+            nextLocked = res.lockedTunnels;
+          }
         }
       }
     }

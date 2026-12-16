@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Copy,
   Download,
   FilePlus2,
   FolderKanban,
+  Save,
   Trash2,
   Upload,
   X,
@@ -19,6 +20,7 @@ interface LevelManagerModalProps {
   onImportJson: (raw: string) => { ok: boolean; error?: string };
   onSelectLevel: (level: LevelDefinition, message?: string) => void;
   onCreateNew: () => void;
+  onSaveCurrent: () => void;
   onDeleteSaved: (levelId: string) => void;
   onClose: () => void;
 }
@@ -32,6 +34,7 @@ export function LevelManagerModal({
   onImportJson,
   onSelectLevel,
   onCreateNew,
+  onSaveCurrent,
   onDeleteSaved,
   onClose,
 }: LevelManagerModalProps) {
@@ -40,8 +43,31 @@ export function LevelManagerModal({
   const [importError, setImportError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Only reset tab when modal transitions from closed -> open (never on unrelated re-renders!)
+  useEffect(() => {
+    if (!open) return;
+    setTab('levels');
+    setImportError(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   if (!open) return null;
+
+  const safeSummary = (lvl: LevelDefinition) => {
+    try {
+      const rep = validateLevel(lvl);
+      return { totalCars: rep.totalCars, isValid: rep.isValid };
+    } catch {
+      return { totalCars: 0, isValid: false };
+    }
+  };
 
   const jsonContent = exportJsonText();
 
@@ -140,71 +166,53 @@ export function LevelManagerModal({
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {tab === 'levels' && (
             <>
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  4 Màn mẫu từ Example Map
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onCreateNew();
-                    onClose();
-                  }}
-                  className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
-                >
-                  <FilePlus2 className="h-3.5 w-3.5" />
-                  <span>Tạo màn trống mới</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {sampleLevels.map((lvl) => {
-                  const rep = validateLevel(lvl);
-                  const active = lvl.id === currentLevelId;
-                  return (
+              {/* Saved Custom Levels FIRST so user designs are front-and-center */}
+              <div>
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                    Màn chơi bạn đã lưu ({savedLevels.length})
+                  </h3>
+                  <div className="flex items-center gap-2">
                     <button
-                      key={lvl.id}
+                      type="button"
+                      onClick={onSaveCurrent}
+                      className="flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-bold text-sky-200 ring-1 ring-sky-400/50 hover:bg-sky-500/30"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>Lưu màn hiện tại</span>
+                    </button>
+                    <button
                       type="button"
                       onClick={() => {
-                        onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
+                        onCreateNew();
                         onClose();
                       }}
-                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition ${
-                        active
-                          ? 'border-sky-400 bg-sky-500/15'
-                          : 'border-studio-border bg-studio-elevated hover:border-slate-500'
-                      }`}
+                      className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/40 hover:bg-emerald-500/30"
                     >
-                      <div className="font-display text-sm font-bold text-white">
-                        {lvl.name}
-                      </div>
-                      <div className="text-xs text-slate-300 tabular-nums">
-                        {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
-                        {lvl.lockedTunnels.length > 0
-                          ? `${lvl.lockedTunnels.length} hầm dài khóa`
-                          : 'Sẵn sàng chơi'}
-                      </div>
+                      <FilePlus2 className="h-3.5 w-3.5" />
+                      <span>Tạo màn trống mới</span>
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                </div>
 
-              <div>
-                <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Màn chơi đã lưu trên trình duyệt ({savedLevels.length})
-                </h3>
                 {savedLevels.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-studio-border p-4 text-center text-xs text-slate-400">
-                    Chưa có màn chơi tùy chỉnh nào được lưu. Bấm nút <strong>Lưu</strong> trên thanh công cụ để lưu màn hiện tại vào trình duyệt.
+                    Chưa có màn chơi tùy chỉnh nào được lưu. Bấm <strong>Lưu (Ctrl+S)</strong> hoặc{' '}
+                    <strong>Lưu màn hiện tại</strong> để lưu thiết kế của bạn vào trình duyệt.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {savedLevels.map((lvl) => {
-                      const rep = validateLevel(lvl);
+                      const rep = safeSummary(lvl);
+                      const active = lvl.id === currentLevelId;
                       return (
                         <div
                           key={lvl.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-studio-border bg-studio-elevated px-3.5 py-2.5"
+                          className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${
+                            active
+                              ? 'border-sky-400 bg-sky-500/15'
+                              : 'border-studio-border bg-studio-elevated'
+                          }`}
                         >
                           <button
                             type="button"
@@ -217,7 +225,7 @@ export function LevelManagerModal({
                             <div className="font-display text-sm font-bold text-white">
                               {lvl.name}
                             </div>
-                            <div className="text-[11px] text-slate-400 tabular-nums">
+                            <div className="text-[11px] text-slate-300 tabular-nums">
                               {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
                               {rep.isValid ? 'Hợp lệ' : 'Chưa hợp lệ'}
                             </div>
@@ -235,6 +243,43 @@ export function LevelManagerModal({
                     })}
                   </div>
                 )}
+              </div>
+
+              <div className="border-t border-studio-border pt-4">
+                <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+                  4 Màn mẫu từ Example Map
+                </h3>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {sampleLevels.map((lvl) => {
+                    const rep = safeSummary(lvl);
+                    const active = lvl.id === currentLevelId;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectLevel(lvl, `Đã mở "${lvl.name}"`);
+                          onClose();
+                        }}
+                        className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition ${
+                          active
+                            ? 'border-sky-400 bg-sky-500/15'
+                            : 'border-studio-border bg-studio-elevated hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="font-display text-sm font-bold text-white">
+                          {lvl.name}
+                        </div>
+                        <div className="text-xs text-slate-300 tabular-nums">
+                          {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
+                          {lvl.lockedTunnels.length > 0
+                            ? `${lvl.lockedTunnels.length} hầm dài khóa`
+                            : 'Sẵn sàng chơi'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </>
           )}

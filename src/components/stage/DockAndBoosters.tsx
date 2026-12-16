@@ -63,14 +63,17 @@ export function DockAndBoosters({ boosters, onUpdateBoosters }: DockAndBoostersP
         </div>
       </div>
 
-      {/* 3-Slot Temporary Holding Bay preview (from Whiteboard Push-Out illustration) */}
-      <div className="flex items-center gap-2">
-        <span className="text-[11px] font-medium text-slate-300/80">Khay tạm (Đẩy 3 xe):</span>
-        <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-dashed border-[#f1e4d1]/45 bg-[#2c3250]/65 px-2 py-1">
+      {/* 7-Slot Temporary Holding Bay preview (mirrors 7-slot dock; Push Out moves up to 3 cars per use) */}
+      <div className="w-full max-w-[440px]">
+        <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-300/80">
+          <span>Khay tạm (7 ô · mỗi lượt Đẩy bốc tối đa 3 xe)</span>
+          <span className="tabular-nums text-slate-400">0 / {HOLDING_BAY_CAPACITY}</span>
+        </div>
+        <div className="grid h-11 grid-cols-7 gap-1 rounded-xl border border-dashed border-[#f1e4d1]/45 bg-[#2c3250]/65 px-1.5 py-1.5">
           {Array.from({ length: HOLDING_BAY_CAPACITY }).map((_, idx) => (
             <div
               key={idx}
-              className="flex h-7 w-7 items-center justify-center rounded border border-white/10 bg-white/5 text-[10px] text-slate-400"
+              className="flex h-full w-full items-center justify-center rounded-md border border-white/10 bg-white/5 text-[10px] text-slate-400 tabular-nums"
             >
               {idx + 1}
             </div>

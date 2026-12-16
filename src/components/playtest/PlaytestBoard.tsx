@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
   COLOR_META,
@@ -31,6 +31,8 @@ interface DrivingCarGhost {
   color: CarColor;
   path: GridPos[];
   view: CarView;
+  cw: number;
+  ch: number;
 }
 
 interface FlyingKeyGhost {
@@ -38,12 +40,18 @@ interface FlyingKeyGhost {
   color: CarColor;
   from: GridPos;
   to: GridPos;
+  cw: number;
+  ch: number;
 }
 
 interface MagnetGhost {
   id: string;
   color: CarColor;
   from: GridPos;
+  cols: number;
+  rows: number;
+  cw: number;
+  ch: number;
 }
 
 const TUNNEL_NUMBER_OFFSET: Record<Direction, string> = {
@@ -58,6 +66,207 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+/**
+ * Isolated self-cleaning GSAP sprite for a driving car ghost.
+ * Each ghost owns its own gsap.context() so clicking multiple cars rapidly NEVER
+ * cancels or resets an earlier ghost back to (0,0)!
+ */
+function DrivingCarSprite({
+  ghost,
+  cols,
+  rows,
+  onDone,
+}: {
+  ghost: DrivingCarGhost;
+  cols: number;
+  rows: number;
+  onDone: (id: string) => void;
+}) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) {
+      onDone(ghost.id);
+      return;
+    }
+
+    const start = ghost.path[0];
+    const ctx = gsap.context(() => {
+      gsap.set(el, {
+        x: start.col * ghost.cw,
+        y: start.row * ghost.ch,
+        scale: 1.06,
+        opacity: 1,
+      });
+
+      const stepDur = Math.max(
+        0.055,
+        Math.min(0.11, 0.34 / Math.max(1, ghost.path.length - 1)),
+      );
+      const tl = gsap.timeline({
+        onComplete: () => onDone(ghost.id),
+      });
+
+      for (let i = 1; i < ghost.path.length; i++) {
+        const from = ghost.path[i - 1];
+        const to = ghost.path[i];
+        const nextView = getStepCarView(from, to);
+        const isLast = i === ghost.path.length - 1;
+        tl.call(() => {
+          el.src = getCarSpriteUrl(ghost.color, nextView);
+        });
+        tl.to(el, {
+          x: to.col * ghost.cw,
+          y: isLast ? (to.row + 0.35) * ghost.ch : to.row * ghost.ch,
+          scale: isLast ? 0.85 : 1.05,
+          opacity: isLast ? 0 : 1,
+          duration: isLast ? stepDur * 1.4 : stepDur,
+          ease: isLast ? 'power2.in' : 'none',
+        });
+      }
+    });
+
+    return () => ctx.revert();
+    // Intentionally run once per mounted ghost instance
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghost.id]);
+
+  return (
+    <img
+      ref={imgRef}
+      data-ghost-car={ghost.id}
+      src={getCarSpriteUrl(ghost.color, ghost.view)}
+      alt=""
+      style={{
+        width: `${100 / cols}%`,
+        height: `${100 / rows}%`,
+        transform: `translate3d(${ghost.path[0].col * ghost.cw}px, ${ghost.path[0].row * ghost.ch}px, 0)`,
+      }}
+      className="absolute left-0 top-0 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.6)] will-change-transform"
+    />
+  );
+}
+
+function FlyingKeySprite({
+  ghost,
+  cols,
+  rows,
+  onDone,
+}: {
+  ghost: FlyingKeyGhost;
+  cols: number;
+  rows: number;
+  onDone: (id: string) => void;
+}) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) {
+      onDone(ghost.id);
+      return;
+    }
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        {
+          x: ghost.from.col * ghost.cw,
+          y: ghost.from.row * ghost.ch,
+          scale: 0.7,
+          rotate: 0,
+          opacity: 1,
+        },
+        {
+          x: ghost.to.col * ghost.cw,
+          y: ghost.to.row * ghost.ch,
+          scale: 1.35,
+          rotate: 360,
+          opacity: 0,
+          duration: 0.42,
+          ease: 'power2.inOut',
+          onComplete: () => onDone(ghost.id),
+        },
+      );
+    });
+    return () => ctx.revert();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghost.id]);
+
+  return (
+    <img
+      ref={imgRef}
+      src={getKeySpriteUrl(ghost.color)}
+      alt=""
+      style={{
+        width: `${100 / cols}%`,
+        height: `${100 / rows}%`,
+        transform: `translate3d(${ghost.from.col * ghost.cw}px, ${ghost.from.row * ghost.ch}px, 0)`,
+      }}
+      className="absolute left-0 top-0 object-contain drop-shadow-[0_0_12px_rgba(251,191,36,0.95)] will-change-transform"
+    />
+  );
+}
+
+function MagnetCarSprite({
+  ghost,
+  cols,
+  rows,
+  onDone,
+}: {
+  ghost: MagnetGhost;
+  cols: number;
+  rows: number;
+  onDone: (id: string) => void;
+}) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) {
+      onDone(ghost.id);
+      return;
+    }
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        {
+          x: ghost.from.col * ghost.cw,
+          y: ghost.from.row * ghost.ch,
+          scale: 1.15,
+          opacity: 1,
+        },
+        {
+          x: ((ghost.cols - 1) / 2) * ghost.cw,
+          y: (ghost.rows + 0.6) * ghost.ch,
+          scale: 0.75,
+          opacity: 0,
+          duration: 0.38,
+          ease: 'power3.in',
+          onComplete: () => onDone(ghost.id),
+        },
+      );
+    });
+    return () => ctx.revert();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ghost.id]);
+
+  return (
+    <img
+      ref={imgRef}
+      data-ghost-car={ghost.id}
+      src={getCarSpriteUrl(ghost.color, 'front-open')}
+      alt=""
+      style={{
+        width: `${100 / cols}%`,
+        height: `${100 / rows}%`,
+        transform: `translate3d(${ghost.from.col * ghost.cw}px, ${ghost.from.row * ghost.ch}px, 0)`,
+      }}
+      className="absolute left-0 top-0 object-contain drop-shadow-[0_0_14px_rgba(56,189,248,0.95)] will-change-transform"
+    />
+  );
+}
+
 export function PlaytestBoard({
   gameState,
   openCarKeys,
@@ -66,13 +275,29 @@ export function PlaytestBoard({
   onPickCar,
 }: PlaytestBoardProps) {
   const boardRef = useRef<HTMLDivElement | null>(null);
-  const ghostRefs = useRef<Map<string, HTMLImageElement>>(new Map());
-  const keyRefs = useRef<Map<string, HTMLImageElement>>(new Map());
-  const magnetRefs = useRef<Map<string, HTMLImageElement>>(new Map());
 
   const [drivingGhosts, setDrivingGhosts] = useState<DrivingCarGhost[]>([]);
   const [flyingKeys, setFlyingKeys] = useState<FlyingKeyGhost[]>([]);
   const [magnetGhosts, setMagnetGhosts] = useState<MagnetGhost[]>([]);
+
+  const removeDriving = useCallback((id: string) => {
+    setDrivingGhosts((prev) => prev.filter((g) => g.id !== id));
+  }, []);
+  const removeKey = useCallback((id: string) => {
+    setFlyingKeys((prev) => prev.filter((k) => k.id !== id));
+  }, []);
+  const removeMagnet = useCallback((id: string) => {
+    setMagnetGhosts((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  // Clear all transient ghosts cleanly on level switch or reset
+  useEffect(() => {
+    if (!lastBurst) {
+      setDrivingGhosts([]);
+      setFlyingKeys([]);
+      setMagnetGhosts([]);
+    }
+  }, [gameState.levelId, lastBurst]);
 
   const cellPx =
     gameState.cols <= 6 ? 64 : gameState.cols <= 8 ? 54 : gameState.cols <= 10 ? 46 : 40;
@@ -99,10 +324,13 @@ export function PlaytestBoard({
     return () => ctx.revert();
   }, [shakePos]);
 
-  // Spawn overlay ghosts + trigger board-level GSAP reactions for each PlayEvent burst
+  // Spawn isolated overlay ghosts + trigger board-level GSAP reactions for each PlayEvent burst
   useEffect(() => {
     if (!lastBurst || !boardRef.current) return;
     const reduced = prefersReducedMotion();
+    const rect = boardRef.current.getBoundingClientRect();
+    const cw = rect.width / gameState.cols;
+    const ch = rect.height / gameState.rows;
 
     const newDriving: DrivingCarGhost[] = [];
     const newKeys: FlyingKeyGhost[] = [];
@@ -118,6 +346,8 @@ export function PlaytestBoard({
             color: ev.color,
             path: ev.path,
             view: getStepCarView(ev.path[0], ev.path[1]),
+            cw,
+            ch,
           });
         }
       } else if (ev.type === 'tunnel_unlocked' && !reduced) {
@@ -126,6 +356,8 @@ export function PlaytestBoard({
           color: ev.color,
           from: movedFrom ?? ev.mouthPos,
           to: ev.mouthPos,
+          cw,
+          ch,
         });
       } else if (ev.type === 'magnet_pulled' && !reduced) {
         for (const src of ev.sources) {
@@ -134,6 +366,10 @@ export function PlaytestBoard({
               id: `mag-${lastBurst.id}-${src.carId}`,
               color: ev.color,
               from: src.pos,
+              cols: gameState.cols,
+              rows: gameState.rows,
+              cw,
+              ch,
             });
           }
         }
@@ -147,10 +383,6 @@ export function PlaytestBoard({
     if (reduced) return;
 
     const ctx = gsap.context(() => {
-      const rect = boardRef.current?.getBoundingClientRect();
-      const cw = rect ? rect.width / gameState.cols : cellPx;
-      const ch = rect ? rect.height / gameState.rows : cellPx;
-
       for (const ev of lastBurst.events) {
         if (ev.type === 'blind_box_revealed') {
           const el = boardRef.current?.querySelector(
@@ -166,7 +398,7 @@ export function PlaytestBoard({
         } else if (ev.type === 'tunnel_unlocked') {
           for (const p of ev.revealedPositions) {
             const el = boardRef.current?.querySelector(
-              `[data-play-cell="${posKey(p)}"] .car-sprite`,
+              `[data-play-cell="${posKey(p)}"] .car-sprite, [data-play-cell="${posKey(p)}"] img`,
             );
             if (el) {
               gsap.fromTo(
@@ -216,133 +448,13 @@ export function PlaytestBoard({
     }, boardRef);
 
     return () => ctx.revert();
-  }, [cellPx, gameState.cols, gameState.rows, lastBurst]);
-
-  // Drive BFS car ghosts smoothly along their exact path
-  useEffect(() => {
-    if (drivingGhosts.length === 0 || !boardRef.current) return;
-    const rect = boardRef.current.getBoundingClientRect();
-    const cw = rect.width / gameState.cols;
-    const ch = rect.height / gameState.rows;
-
-    const ctx = gsap.context(() => {
-      for (const ghost of drivingGhosts) {
-        const el = ghostRefs.current.get(ghost.id);
-        if (!el || el.dataset.animating === '1') continue;
-        el.dataset.animating = '1';
-
-        const start = ghost.path[0];
-        gsap.set(el, {
-          x: start.col * cw,
-          y: start.row * ch,
-          scale: 1.06,
-          opacity: 1,
-        });
-
-        const stepDur = Math.max(0.055, Math.min(0.11, 0.34 / Math.max(1, ghost.path.length - 1)));
-        const tl = gsap.timeline({
-          onComplete: () => {
-            setDrivingGhosts((prev) => prev.filter((g) => g.id !== ghost.id));
-          },
-        });
-
-        for (let i = 1; i < ghost.path.length; i++) {
-          const from = ghost.path[i - 1];
-          const to = ghost.path[i];
-          const nextView = getStepCarView(from, to);
-          const isLast = i === ghost.path.length - 1;
-          tl.call(() => {
-            el.src = getCarSpriteUrl(ghost.color, nextView);
-          });
-          tl.to(el, {
-            x: to.col * cw,
-            y: isLast ? (to.row + 0.35) * ch : to.row * ch,
-            scale: isLast ? 0.85 : 1.05,
-            opacity: isLast ? 0 : 1,
-            duration: isLast ? stepDur * 1.4 : stepDur,
-            ease: isLast ? 'power2.in' : 'none',
-          });
-        }
-      }
-    }, boardRef);
-
-    return () => ctx.revert();
-  }, [drivingGhosts, gameState.cols, gameState.rows]);
-
-  // Animate flying keys to matching locked long tunnels
-  useEffect(() => {
-    if (flyingKeys.length === 0 || !boardRef.current) return;
-    const rect = boardRef.current.getBoundingClientRect();
-    const cw = rect.width / gameState.cols;
-    const ch = rect.height / gameState.rows;
-
-    const ctx = gsap.context(() => {
-      for (const k of flyingKeys) {
-        const el = keyRefs.current.get(k.id);
-        if (!el || el.dataset.animating === '1') continue;
-        el.dataset.animating = '1';
-
-        gsap.fromTo(
-          el,
-          { x: k.from.col * cw, y: k.from.row * ch, scale: 0.7, rotate: 0, opacity: 1 },
-          {
-            x: k.to.col * cw,
-            y: k.to.row * ch,
-            scale: 1.35,
-            rotate: 360,
-            opacity: 0,
-            duration: 0.42,
-            ease: 'power2.inOut',
-            onComplete: () => {
-              setFlyingKeys((prev) => prev.filter((item) => item.id !== k.id));
-            },
-          },
-        );
-      }
-    }, boardRef);
-
-    return () => ctx.revert();
-  }, [flyingKeys, gameState.cols, gameState.rows]);
-
-  // Animate magnet-pulled cars zipping straight out to the dock
-  useEffect(() => {
-    if (magnetGhosts.length === 0 || !boardRef.current) return;
-    const rect = boardRef.current.getBoundingClientRect();
-    const cw = rect.width / gameState.cols;
-    const ch = rect.height / gameState.rows;
-
-    const ctx = gsap.context(() => {
-      for (const m of magnetGhosts) {
-        const el = magnetRefs.current.get(m.id);
-        if (!el || el.dataset.animating === '1') continue;
-        el.dataset.animating = '1';
-
-        gsap.fromTo(
-          el,
-          { x: m.from.col * cw, y: m.from.row * ch, scale: 1.15, opacity: 1 },
-          {
-            x: ((gameState.cols - 1) / 2) * cw,
-            y: (gameState.rows + 0.6) * ch,
-            scale: 0.75,
-            opacity: 0,
-            duration: 0.38,
-            ease: 'power3.in',
-            onComplete: () => {
-              setMagnetGhosts((prev) => prev.filter((item) => item.id !== m.id));
-            },
-          },
-        );
-      }
-    }, boardRef);
-
-    return () => ctx.revert();
-  }, [gameState.cols, gameState.rows, magnetGhosts]);
+  }, [gameState.cols, gameState.rows, lastBurst]);
 
   return (
-    <div className="relative flex flex-col items-center select-none">
-      {/* Sidewalk + Warm Curb Playfield Frame */}
+    <div className="relative flex w-full max-w-[540px] flex-col items-center select-none">
+      {/* Sidewalk + Warm Curb Playfield Frame (flush width with dock) */}
       <div
-        className="relative rounded-t-3xl border-4 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
+        className="relative flex w-full justify-center rounded-t-3xl border-4 border-b-0 border-[#d7b49e] bg-[#968db8] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] sm:p-4"
         style={{
           backgroundImage:
             'radial-gradient(rgba(255,255,255,0.12) 1px, transparent 1px), radial-gradient(rgba(30,27,75,0.08) 1px, transparent 1px)',
@@ -354,8 +466,7 @@ export function PlaytestBoard({
           ref={boardRef}
           className="relative overflow-visible rounded-2xl border-[3px] border-[#d7b49e] bg-[#3b405e] shadow-inner"
           style={{
-            width: `${gridWidth}px`,
-            maxWidth: '100%',
+            width: `min(${gridWidth}px, 100%)`,
             aspectRatio: `${gameState.cols} / ${gameState.rows}`,
           }}
         >
@@ -476,56 +587,35 @@ export function PlaytestBoard({
             interactive={false}
           />
 
-          {/* GSAP Overlay Layer: Driving BFS Cars, Flying Keys & Magnet Pulled Cars */}
+          {/* Isolated GSAP Overlay Layer: each sprite manages its own context & cleanup */}
           <div className="pointer-events-none absolute inset-0 z-40">
             {drivingGhosts.map((g) => (
-              <img
+              <DrivingCarSprite
                 key={g.id}
-                ref={(el) => {
-                  if (el) ghostRefs.current.set(g.id, el);
-                  else ghostRefs.current.delete(g.id);
-                }}
-                src={getCarSpriteUrl(g.color, g.view)}
-                alt=""
-                style={{
-                  width: `${100 / gameState.cols}%`,
-                  height: `${100 / gameState.rows}%`,
-                }}
-                className="absolute left-0 top-0 object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.6)] will-change-transform"
+                ghost={g}
+                cols={gameState.cols}
+                rows={gameState.rows}
+                onDone={removeDriving}
               />
             ))}
 
             {flyingKeys.map((k) => (
-              <img
+              <FlyingKeySprite
                 key={k.id}
-                ref={(el) => {
-                  if (el) keyRefs.current.set(k.id, el);
-                  else keyRefs.current.delete(k.id);
-                }}
-                src={getKeySpriteUrl(k.color)}
-                alt=""
-                style={{
-                  width: `${100 / gameState.cols}%`,
-                  height: `${100 / gameState.rows}%`,
-                }}
-                className="absolute left-0 top-0 object-contain drop-shadow-[0_0_12px_rgba(251,191,36,0.95)] will-change-transform"
+                ghost={k}
+                cols={gameState.cols}
+                rows={gameState.rows}
+                onDone={removeKey}
               />
             ))}
 
             {magnetGhosts.map((m) => (
-              <img
+              <MagnetCarSprite
                 key={m.id}
-                ref={(el) => {
-                  if (el) magnetRefs.current.set(m.id, el);
-                  else magnetRefs.current.delete(m.id);
-                }}
-                src={getCarSpriteUrl(m.color, 'front-open')}
-                alt=""
-                style={{
-                  width: `${100 / gameState.cols}%`,
-                  height: `${100 / gameState.rows}%`,
-                }}
-                className="absolute left-0 top-0 object-contain drop-shadow-[0_0_14px_rgba(56,189,248,0.95)] will-change-transform"
+                ghost={m}
+                cols={gameState.cols}
+                rows={gameState.rows}
+                onDone={removeMagnet}
               />
             ))}
           </div>

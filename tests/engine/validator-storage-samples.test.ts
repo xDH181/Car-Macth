@@ -7,9 +7,11 @@ import {
   deleteSavedLevel,
   getOpenCarPositions,
   getSampleLevels,
+  loadLastActiveLevel,
   loadSavedLevels,
   parseLevelJson,
   pickCar,
+  saveLastActiveLevel,
   saveLevelToStorage,
   serializeLevelJson,
   upsertLongTunnel,
@@ -39,7 +41,7 @@ describe('Level Validator & Auto-Balance ÷3', () => {
       kind: 'single_tunnel',
       id: 'st1',
       direction: 'down',
-      queue: ['blue', 'blue', 'blue'],
+      queue: [{ color: 'blue' }, { color: 'blue' }, { color: 'blue' }],
     };
     // Locked long tunnel purple without a purple key anywhere
     lvl = upsertLongTunnel(lvl, {
@@ -48,8 +50,11 @@ describe('Level Validator & Auto-Balance ÷3', () => {
       direction: 'down',
       mouthPos: { row: 4, col: 3 },
       length: 3,
-      bodyCars: ['purple', 'purple'],
-      tailQueue: ['purple'],
+      bodyCars: [
+        { kind: 'car', color: 'purple' },
+        { kind: 'car', color: 'purple' },
+      ],
+      tailQueue: [{ color: 'purple' }],
     })!;
 
     const report = validateLevel(lvl);
@@ -78,6 +83,58 @@ describe('Level Validator & Auto-Balance ÷3', () => {
     expect(report.colorCounts.red.total).toBe(3);
     expect(report.colorCounts.blue.total).toBe(3);
   });
+
+  it('detects SELF_LOCKED_KEY when a key is trapped inside its own colored long tunnel, while allowing chained keys', () => {
+    let selfLocked = createBlankLevel('sl', 'Self Locked', 5, 5);
+    selfLocked.cells[4][0] = { kind: 'car', id: 'c1', color: 'red' };
+    selfLocked = upsertLongTunnel(selfLocked, {
+      id: 'lt-red',
+      color: 'red',
+      direction: 'down',
+      mouthPos: { row: 4, col: 2 },
+      length: 3,
+      bodyCars: [
+        { kind: 'car', color: 'red', keyColor: 'red' }, // trapped inside itself!
+        { kind: 'blind_box', hiddenColor: 'red' },
+      ],
+      tailQueue: [],
+    })!;
+    const slReport = validateLevel(selfLocked);
+    expect(slReport.issues.some((i) => i.code === 'SELF_LOCKED_KEY')).toBe(true);
+
+    // Chained unlock: Red key inside Single Tunnel -> unlocks Red long tunnel -> reveals Green key -> unlocks Green long tunnel
+    let chained = createBlankLevel('chain', 'Chained', 6, 5);
+    chained.cells[5][0] = { kind: 'car', id: 'c1', color: 'yellow' };
+    chained.cells[4][0] = {
+      kind: 'single_tunnel',
+      id: 'st-k',
+      direction: 'down',
+      queue: [{ color: 'yellow', keyColor: 'red' }],
+    };
+    chained = upsertLongTunnel(chained, {
+      id: 'lt-r',
+      color: 'red',
+      direction: 'down',
+      mouthPos: { row: 5, col: 2 },
+      length: 3,
+      bodyCars: [
+        { kind: 'blind_box', hiddenColor: 'yellow', hiddenKeyColor: 'green' },
+        { kind: 'car', color: 'green' },
+      ],
+      tailQueue: [{ color: 'green' }],
+    })!;
+    chained = upsertLongTunnel(chained, {
+      id: 'lt-g',
+      color: 'green',
+      direction: 'down',
+      mouthPos: { row: 5, col: 4 },
+      length: 2,
+      bodyCars: [{ kind: 'car', color: 'green' }],
+      tailQueue: [],
+    })!;
+    const chainReport = validateLevel(chained);
+    expect(chainReport.isValid, chainReport.issues.map((i) => i.messageVi).join('; ')).toBe(true);
+  });
 });
 
 describe('Storage & JSON Serialization', () => {
@@ -98,10 +155,20 @@ describe('Storage & JSON Serialization', () => {
     expect(parseLevelJson('{ broken json').ok).toBe(false);
     expect(parseLevelJson(JSON.stringify({ schemaVersion: 99 })).ok).toBe(false);
 
-    // LocalStorage CRUD
+    // Legacy string-array compatibility (prevents blank screen when validating pre-migration saved levels)
+    const legacyRaw = JSON.parse(json);
+    legacyRaw.lockedTunnels[0].bodyCars = ['blue', 'yellow'];
+    legacyRaw.lockedTunnels[0].tailQueue = ['blue', 'green'];
+    expect(() => validateLevel(legacyRaw)).not.toThrow();
+    const upgraded = parseLevelJson(JSON.stringify(legacyRaw));
+    expect(upgraded.ok).toBe(true);
+
+    // LocalStorage CRUD + Last-Active Draft Persistence
     const store = createMemoryStorage();
     saveLevelToStorage(lv31, store);
     expect(loadSavedLevels(store)).toHaveLength(1);
+    saveLastActiveLevel(lv31, store);
+    expect(loadLastActiveLevel(store)?.id).toBe(lv31.id);
     deleteSavedLevel(lv31.id, store);
     expect(loadSavedLevels(store)).toHaveLength(0);
   });

@@ -37,15 +37,19 @@ export function PlaytestDock({
     null,
   );
 
-  // Trigger celebratory Match-3 burst & dock entry pop via GSAP
+  // Trigger celebratory Match-3 burst & clear immediately on level switch/reset
   useEffect(() => {
-    if (!lastBurst || !dockRef.current) return;
+    if (!lastBurst || !dockRef.current) {
+      setMatchBanner(null);
+      return;
+    }
     const matched = lastBurst.events.find((e) => e.type === 'match_cleared');
     if (matched && matched.type === 'match_cleared') {
       setMatchBanner({ id: lastBurst.id, color: matched.color });
       const timer = window.setTimeout(() => setMatchBanner(null), 900);
       return () => window.clearTimeout(timer);
     }
+    setMatchBanner(null);
   }, [lastBurst]);
 
   useEffect(() => {
@@ -133,8 +137,14 @@ export function PlaytestDock({
       {matchBanner && (
         <div
           key={matchBanner.id}
-          className="pointer-events-none absolute -top-5 z-30 flex items-center gap-1.5 rounded-full border-2 border-white px-3.5 py-1 font-display text-xs font-extrabold text-white shadow-xl animate-bounce"
-          style={{ backgroundColor: COLOR_META[matchBanner.color].hex }}
+          className="pointer-events-none absolute -top-5 z-30 flex items-center gap-1.5 rounded-full border-2 border-white px-3.5 py-1 font-display text-xs font-extrabold shadow-xl animate-bounce"
+          style={{
+            backgroundColor: COLOR_META[matchBanner.color].hex,
+            color:
+              matchBanner.color === 'yellow' || matchBanner.color === 'green'
+                ? '#0f172a'
+                : '#ffffff',
+          }}
         >
           <span>✨ GHÉP 3 {COLOR_META[matchBanner.color].labelVi.toUpperCase()}!</span>
         </div>
@@ -207,17 +217,19 @@ export function PlaytestDock({
         </div>
       </div>
 
-      {/* 3-Slot Temporary Holding Bay (Clickable cars return to Dock) */}
-      <div className="flex w-full max-w-[440px] items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#2c3250]/60 px-3 py-2">
-        <div className="text-[11px] font-medium text-slate-300">
-          Khay tạm ({gameState.holdingBay.length}/{HOLDING_BAY_CAPACITY})
-          <div className="text-[10px] text-slate-400">
+      {/* 7-Slot Temporary Holding Bay (mirrors 7-slot dock; Push Out moves up to 3 cars per use) */}
+      <div className="w-full max-w-[440px]">
+        <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-300">
+          <span>
             {gameState.holdingBay.length > 0
-              ? 'Bấm xe để đưa lại vào hàng chờ'
-              : 'Dùng "Đẩy 3 xe" để chứa tạm'}
-          </div>
+              ? 'Khay tạm · bấm xe để đưa lại lên hàng chờ'
+              : 'Khay tạm (7 ô · mỗi lượt Đẩy chuyển tối đa 3 xe)'}
+          </span>
+          <span className="font-bold tabular-nums text-slate-200">
+            {gameState.holdingBay.length} / {HOLDING_BAY_CAPACITY}
+          </span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid h-14 grid-cols-7 gap-1 rounded-xl border border-dashed border-[#f1e4d1]/45 bg-[#2c3250]/65 px-1.5 py-1.5">
           {Array.from({ length: HOLDING_BAY_CAPACITY }).map((_, idx) => {
             const parked = gameState.holdingBay[idx];
             return parked ? (
@@ -226,7 +238,7 @@ export function PlaytestDock({
                 type="button"
                 onClick={() => onPickHoldingCar(parked.id)}
                 title={`Đưa xe ${COLOR_META[parked.color].labelVi} trở lại hàng chờ`}
-                className="group relative flex h-12 w-12 items-center justify-center rounded-xl border-2 border-sky-300/70 bg-studio-elevated p-1 shadow transition hover:-translate-y-0.5 hover:border-sky-300"
+                className="group relative flex h-full w-full items-center justify-center rounded-lg border border-sky-300/70 bg-studio-elevated p-0.5 shadow transition hover:-translate-y-0.5 hover:border-sky-300"
               >
                 <img
                   src={getCarSpriteUrl(parked.color, 'front-open')}
@@ -240,7 +252,7 @@ export function PlaytestDock({
             ) : (
               <div
                 key={idx}
-                className="flex h-12 w-12 items-center justify-center rounded-xl border border-dashed border-[#f1e4d1]/35 bg-[#2c3250]/80 text-[10px] text-slate-500"
+                className="flex h-full w-full items-center justify-center rounded-lg border border-white/[0.07] bg-[#2c3250]/70 text-[10px] text-slate-500/55 tabular-nums"
               >
                 {idx + 1}
               </div>

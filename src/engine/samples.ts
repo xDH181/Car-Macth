@@ -145,8 +145,11 @@ function buildLevel31(): LevelDefinition {
     direction: 'down',
     mouthPos: { row: 5, col: 0 },
     length: 3,
-    bodyCars: ['blue', 'yellow'],
-    tailQueue: ['blue', 'green'],
+    bodyCars: [
+      { kind: 'car', color: 'blue' },
+      { kind: 'blind_box', hiddenColor: 'yellow' },
+    ],
+    tailQueue: [{ color: 'blue' }, { color: 'green' }],
   })!;
 
   lvl = upsertLongTunnel(lvl, {
@@ -155,8 +158,13 @@ function buildLevel31(): LevelDefinition {
     direction: 'down',
     mouthPos: { row: 5, col: 3 },
     length: 5,
-    bodyCars: ['red', 'purple', 'blue', 'green'],
-    tailQueue: ['yellow', 'blue', 'red'],
+    bodyCars: [
+      { kind: 'car', color: 'red' },
+      { kind: 'car', color: 'purple' },
+      { kind: 'car', color: 'blue' },
+      { kind: 'car', color: 'green' },
+    ],
+    tailQueue: [{ color: 'yellow' }, { color: 'blue' }, { color: 'red' }],
   })!;
 
   lvl = upsertLongTunnel(lvl, {
@@ -165,8 +173,11 @@ function buildLevel31(): LevelDefinition {
     direction: 'down',
     mouthPos: { row: 5, col: 6 },
     length: 3,
-    bodyCars: ['green', 'purple'],
-    tailQueue: ['blue', 'green'],
+    bodyCars: [
+      { kind: 'car', color: 'green' },
+      { kind: 'car', color: 'purple' },
+    ],
+    tailQueue: [{ color: 'blue' }, { color: 'green' }],
   })!;
 
   return lvl;
@@ -219,7 +230,12 @@ function buildLevel37(): LevelDefinition {
     kind: 'single_tunnel',
     id: 'lv37-tun-center',
     direction: 'down',
-    queue: ['yellow', 'green', 'blue', 'purple'],
+    queue: [
+      { color: 'yellow' },
+      { color: 'green' },
+      { color: 'blue' },
+      { color: 'purple' },
+    ],
   };
 
   return lvl;

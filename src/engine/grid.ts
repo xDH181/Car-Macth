@@ -85,7 +85,13 @@ export function cloneCells(cells: CellEntity[][]): CellEntity[][] {
   return cells.map((row) =>
     row.map((cell) => {
       if (cell.kind === 'single_tunnel') {
-        return { ...cell, queue: [...cell.queue] };
+        const rawQueue = Array.isArray(cell.queue) ? cell.queue : [];
+        return {
+          ...cell,
+          queue: rawQueue.map((item) =>
+            typeof item === 'string' ? { color: item } : { ...item },
+          ),
+        };
       }
       return { ...cell };
     }),
@@ -93,11 +99,16 @@ export function cloneCells(cells: CellEntity[][]): CellEntity[][] {
 }
 
 export function cloneLockedTunnels(tunnels: LockedLongTunnel[]): LockedLongTunnel[] {
-  return tunnels.map((t) => ({
+  const safe = Array.isArray(tunnels) ? tunnels : [];
+  return safe.map((t) => ({
     ...t,
     mouthPos: { ...t.mouthPos },
-    bodyCars: [...t.bodyCars],
-    tailQueue: [...t.tailQueue],
+    bodyCars: (Array.isArray(t.bodyCars) ? t.bodyCars : []).map((b) =>
+      typeof b === 'string' ? { kind: 'car' as const, color: b } : { ...b },
+    ),
+    tailQueue: (Array.isArray(t.tailQueue) ? t.tailQueue : []).map((q) =>
+      typeof q === 'string' ? { color: q } : { ...q },
+    ),
   }));
 }
 
@@ -200,8 +211,8 @@ export function upsertLongTunnel(
   next.lockedTunnels.push({
     ...tunnel,
     mouthPos: { ...tunnel.mouthPos },
-    bodyCars: [...tunnel.bodyCars],
-    tailQueue: [...tunnel.tailQueue],
+    bodyCars: tunnel.bodyCars.map((b) => ({ ...b })),
+    tailQueue: tunnel.tailQueue.map((q) => ({ ...q })),
   });
   next.updatedAt = new Date().toISOString();
   return next;
@@ -219,7 +230,9 @@ export function resizeLevel(
     for (let c = 0; c < Math.min(cols, level.cols); c++) {
       const cell = level.cells[r][c];
       nextCells[r][c] =
-        cell.kind === 'single_tunnel' ? { ...cell, queue: [...cell.queue] } : { ...cell };
+        cell.kind === 'single_tunnel'
+          ? { ...cell, queue: cell.queue.map((q) => ({ ...q })) }
+          : { ...cell };
     }
   }
   // Keep only locked tunnels whose full footprint stays inside new bounds

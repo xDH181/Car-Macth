@@ -72,8 +72,11 @@ describe('BFS Pathfinding & Open-Eyes Rule', () => {
       direction: 'down',
       mouthPos: { row: 4, col: 2 },
       length: 3,
-      bodyCars: ['red', 'yellow'],
-      tailQueue: ['blue'],
+      bodyCars: [
+        { kind: 'car', color: 'red' },
+        { kind: 'car', color: 'yellow' },
+      ],
+      tailQueue: [{ color: 'blue' }],
     };
     expect(getLongTunnelCells(lockedTunnel)).toEqual([
       { row: 4, col: 2 },

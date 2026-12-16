@@ -47,21 +47,22 @@ Xây dựng màn chơi cho thể loại game puzzle **Car Match** đòi hỏi ki
    - Cố định trên bản đồ, không thể di chuyển hay phá bỏ, chặn hoàn toàn lối đi.
 2. **Hộp mù (Blind Box `?`):**
    - Tồn tại như tường chặn lối đi.
-   - Khi có **ít nhất 1 xe liền kề (4 hướng trực giao)** di chuyển khỏi ô của nó, Hộp mù lập tức vỡ và để lộ chiếc xe bên trong (theo màu đã cấu hình).
+   - Khi có **ít nhất 1 xe liền kề (4 hướng trực giao)** di chuyển khỏi ô của nó, Hộp mù lập tức vỡ và để lộ chiếc xe bên trong (có thể là xe thường hoặc **xe có cầm Chìa khóa**).
    - Xe mới lộ ra lập tức được cập nhật trạng thái Mở mắt/Nhắm mắt.
 3. **Hầm đơn (Single Tunnel):**
    - Chiếm 1×1 ô, có **hướng ra** (hỗ trợ đủ **4 hướng:** Xuống / Trái / Phải / Lên) và **hàng đợi các xe bên trong** (số lượng hiển thị ngay trên thân hầm).
-   - Hoạt động như tường tại vị trí hầm. Mỗi khi chiếc xe đứng ở ô ngay trước cửa hầm (theo hướng ra) di chuyển đi, lập tức 1 xe tiếp theo trong hầm chạy ra thế chỗ vào ô đó và giảm bộ đếm trên hầm đi 1.
+   - **Không thể chứa Hộp mù**, nhưng **có thể chứa xe cầm Chìa khóa**.
+   - Hoạt động như tường tại vị trí hầm. Mỗi khi chiếc xe đứng ở ô ngay trước cửa hầm (theo hướng ra) di chuyển đi, lập tức 1 xe tiếp theo trong hầm chạy ra thế chỗ vào ô đó (giữ nguyên Chìa khóa nếu có) và giảm bộ đếm trên hầm đi 1.
    - Khi số xe còn lại về `0`, hầm trở thành ô tường/hầm rỗng.
 4. **Hầm dài có khóa + Chìa khóa (Locked Long Tunnel + Key):**
    - Gồm 6 màu tương ứng 6 màu xe/chìa khóa; có chiều dài `L ≥ 2` ô (nằm dọc hoặc ngang, mặc định hướng miệng hầm xuống dưới như `LV31`).
    - **Khi đang khóa:** Toàn bộ `L` ô đóng vai trò như hộp mù/tường kín, che giấu hoàn toàn màu các xe bên trong. Con số hiển thị trên đỉnh hầm thể hiện **số xe còn lại của Hầm đơn ở ô cuối hầm** sau khi mở khóa.
-   - **Khi mở khóa:** Xảy ra ngay khi chiếc xe cầm **Chìa khóa cùng màu** di chuyển khỏi bản đồ. Lúc đó, `L - 1` ô phía trước lập tức hiện ra thành `L - 1` chiếc xe độc lập trên lưới, còn ô cuối cùng (ô thứ `L`) trở thành một **Hầm đơn** hướng về miệng hầm với đúng danh sách/số lượng xe còn lại.
+   - **Khi mở khóa:** Xảy ra ngay khi chiếc xe cầm **Chìa khóa cùng màu** di chuyển khỏi bản đồ. Lúc đó, `L - 1` ô phía trước lập tức hiện ra thành **Xe thường, Xe có cầm Chìa khóa, hoặc Hộp mù (kể cả Hộp mù ẩn xe có khóa)**, còn ô cuối cùng (ô thứ `L`) trở thành một **Hầm đơn** (chỉ chứa Xe thường / Xe có khóa, không chứa Hộp mù) hướng về miệng hầm với đúng danh sách/số lượng xe còn lại.
 
 ### 4.3. 4 Tùy chọn hỗ trợ (Boosters — theo Whiteboard)
 1. **Undo (Quay lại 1 bước):** Hoàn tác hoàn toàn nước đi gần nhất (khôi phục vị trí xe, hộp mù vừa vỡ, xe vừa ra khỏi hầm, trạng thái khóa/mở khóa hầm dài).
 2. **Shuffle (Xáo trộn xe):** Xáo trộn vị trí/màu giữa các xe đang hiển thị trên bản đồ (bảo toàn cấu trúc tường/chướng ngại vật và tổng số màu).
-3. **Push Out / Extra Bay (Đẩy tối đa 3 xe ra khỏi hàng chờ):** Đẩy tối đa 3 xe đầu tiên từ Hàng chờ 7 ô xuống **Khay tạm 3 ô (Holding Bay)** phía dưới (như minh họa Whiteboard). Xe ở Khay tạm có thể bấm để đưa trở lại Hàng chờ khi còn chỗ trống.
+3. **Push Out / Extra Bay (Đẩy tối đa 3 xe ra khỏi hàng chờ):** Mỗi lượt dùng đẩy tối đa **3 xe** đầu tiên (hoặc ít hơn nếu không đủ xe/chỗ trống) từ Hàng chờ 7 ô xuống **Khay tạm 7 ô (Holding Bay)** phía dưới. Xe ở Khay tạm có thể bấm để đưa trở lại Hàng chờ khi còn chỗ trống.
 4. **Magnet (Nam châm):** Tự động hút các xe cùng màu với **xe ngoài cùng (bên trái nhất)** trong hàng chờ từ bản đồ (hoặc khay tạm) bất kể xe đó có đang bị chặn/nhắm mắt hay không, nhằm hoàn thiện ngay bộ 3 cùng màu và làm chúng biến mất.
 
 ---
