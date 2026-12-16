@@ -17,6 +17,9 @@ import { getCarSpriteUrl } from '../../assets/spriteCatalog';
 import {
   DIFFICULTY_META,
   DIFFICULTY_RATINGS,
+  LEVEL_CATEGORIES,
+  LEVEL_CATEGORY_META,
+  classifyLevelCategory,
   computeNextAttemptNumber,
   computePlayerLevelStats,
   countRemainingCars,
@@ -39,6 +42,7 @@ import {
   type DifficultyRating,
   type GameState,
   type GridPos,
+  type LevelCategory,
   type LevelDefinition,
   type PlayAttemptRecord,
 } from '../../engine';
@@ -63,7 +67,7 @@ export function PlayerPortal() {
 
   const [entries, setEntries] = useState<PlayableLevelEntry[]>([]);
   const [attempts, setAttempts] = useState<PlayAttemptRecord[]>([]);
-  const [levelFilter, setLevelFilter] = useState<'all' | 'custom' | 'sample'>('all');
+  const [levelFilter, setLevelFilter] = useState<'all' | LevelCategory>('all');
   const [loading, setLoading] = useState<boolean>(true);
   const [dataSource, setDataSource] = useState<'cloud' | 'local'>(() =>
     isCloudSyncEnabled() ? 'cloud' : 'local',
@@ -327,13 +331,23 @@ export function PlayerPortal() {
     return countRemainingCars(gameState);
   }, [gameState]);
 
-  // Helper to get next published level for "Màn tiếp theo"
+  const filteredEntries = useMemo(() => {
+    if (levelFilter === 'all') return entries;
+    return entries.filter(
+      (e) => classifyLevelCategory(e.level.name, e.isSample) === levelFilter,
+    );
+  }, [entries, levelFilter]);
+
+  // Helper to get next published level within active filter (or full catalog) for "Màn tiếp theo"
   const nextEntry = useMemo(() => {
     if (!activeEntry) return null;
-    const idx = entries.findIndex((e) => e.level.id === activeEntry.level.id);
-    if (idx === -1 || idx + 1 >= entries.length) return null;
-    return entries[idx + 1];
-  }, [activeEntry, entries]);
+    const pool = filteredEntries.some((e) => e.level.id === activeEntry.level.id)
+      ? filteredEntries
+      : entries;
+    const idx = pool.findIndex((e) => e.level.id === activeEntry.level.id);
+    if (idx === -1 || idx + 1 >= pool.length) return null;
+    return pool[idx + 1];
+  }, [activeEntry, entries, filteredEntries]);
 
   // -------------------------------------------------------------------------
   // SCREEN 1: PLAYER NAME ENTRY GATE
@@ -439,13 +453,15 @@ export function PlayerPortal() {
     const clearedCount = entries.filter(
       (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
     ).length;
-    const customCount = entries.filter((e) => !e.isSample).length;
-    const sampleCount = entries.filter((e) => e.isSample).length;
-    const visibleEntries = entries.filter((e) => {
-      if (levelFilter === 'custom') return !e.isSample;
-      if (levelFilter === 'sample') return e.isSample;
-      return true;
-    });
+    const categoryCounts: Record<LevelCategory, number> = {
+      tutorial: 0,
+      player_design: 0,
+      ai_design: 0,
+    };
+    for (const e of entries) {
+      categoryCounts[classifyLevelCategory(e.level.name, e.isSample)] += 1;
+    }
+    const visibleEntries = filteredEntries;
 
     return (
       <div className="min-h-screen bg-studio-bg text-slate-50">
@@ -484,44 +500,40 @@ export function PlayerPortal() {
         </header>
 
         <main className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
-          {/* Quick Filter Pills when both Custom & Sample levels exist */}
-          {customCount > 0 && sampleCount > 0 && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLevelFilter('all')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  levelFilter === 'all'
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
-                }`}
-              >
-                Tất cả ({entries.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setLevelFilter('custom')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  levelFilter === 'custom'
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
-                }`}
-              >
-                Màn thiết kế ({customCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setLevelFilter('sample')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  levelFilter === 'sample'
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
-                }`}
-              >
-                Màn mẫu ({sampleCount})
-              </button>
-            </div>
-          )}
+          {/* 3-Category Filter Pills: Tutorial / Player Design / AI Design */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLevelFilter('all')}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                levelFilter === 'all'
+                  ? 'bg-emerald-400 text-slate-950 shadow'
+                  : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+              }`}
+            >
+              Tất cả ({entries.length})
+            </button>
+
+            {LEVEL_CATEGORIES.map((cat) => {
+              const meta = LEVEL_CATEGORY_META[cat];
+              const count = categoryCounts[cat];
+              const isActive = levelFilter === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setLevelFilter(cat)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                    isActive
+                      ? meta.pillActiveClass
+                      : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {meta.label} ({count})
+                </button>
+              );
+            })}
+          </div>
 
           {loading ? (
             <div className="rounded-2xl border border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
@@ -529,7 +541,7 @@ export function PlayerPortal() {
             </div>
           ) : visibleEntries.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
-              Hiện chưa có màn chơi nào được bật hiển thị.
+              Chưa có màn chơi nào trong mục này.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
@@ -537,6 +549,8 @@ export function PlayerPortal() {
                 const lvl: LevelDefinition = entry.level;
                 const rep = validateLevel(lvl);
                 const stats = computePlayerLevelStats(attempts, playerName, lvl.id);
+                const category = classifyLevelCategory(lvl.name, entry.isSample);
+                const catMeta = LEVEL_CATEGORY_META[category];
                 const features: string[] = [];
                 if (lvl.cells.some((row) => row.some((c) => c.kind === 'blind_box'))) {
                   features.push('Hộp mù');
@@ -558,10 +572,12 @@ export function PlayerPortal() {
                     }`}
                   >
                     <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h2 className="font-display text-base font-bold leading-snug text-white">
-                          {lvl.name}
-                        </h2>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${catMeta.badgeClass}`}
+                        >
+                          {catMeta.label}
+                        </span>
                         {stats.wins > 0 ? (
                           <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
                             <CheckCircle2 className="h-3 w-3" />
@@ -571,12 +587,12 @@ export function PlayerPortal() {
                           <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
                             Thử {stats.attempts} lần
                           </span>
-                        ) : !entry.isSample ? (
-                          <span className="shrink-0 rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300">
-                            Mới
-                          </span>
                         ) : null}
                       </div>
+
+                      <h2 className="font-display text-base font-bold leading-snug text-white">
+                        {lvl.name}
+                      </h2>
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 tabular-nums">
                         <span>

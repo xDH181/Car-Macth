@@ -2,6 +2,57 @@ import type { LevelDefinition } from './types';
 
 export type AttemptOutcome = 'won' | 'lost' | 'abandoned';
 
+export type LevelCategory = 'tutorial' | 'player_design' | 'ai_design';
+
+export const LEVEL_CATEGORIES: readonly LevelCategory[] = [
+  'tutorial',
+  'player_design',
+  'ai_design',
+] as const;
+
+export const LEVEL_CATEGORY_META: Record<
+  LevelCategory,
+  {
+    label: string;
+    badgeClass: string;
+    pillActiveClass: string;
+  }
+> = {
+  tutorial: {
+    label: 'Tutorial',
+    badgeClass: 'bg-slate-700/80 text-slate-200 border-slate-500/40',
+    pillActiveClass: 'bg-slate-200 text-slate-950 shadow',
+  },
+  player_design: {
+    label: 'Player Design',
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+    pillActiveClass: 'bg-sky-500 text-slate-950 shadow',
+  },
+  ai_design: {
+    label: 'AI Design',
+    badgeClass: 'bg-violet-500/20 text-violet-200 border-violet-400/40',
+    pillActiveClass: 'bg-violet-400 text-slate-950 shadow',
+  },
+};
+
+/**
+ * Classifies a level for the Player Portal:
+ * - `tutorial`: built-in sample tutorial levels
+ * - `ai_design`: custom levels whose name starts with `Gemini` or `GPT` (case-insensitive)
+ * - `player_design`: custom levels designed by players (e.g. `DH181...` and other custom maps)
+ */
+export function classifyLevelCategory(name: string, isSample: boolean): LevelCategory {
+  if (isSample) return 'tutorial';
+  const normalized = name.trim();
+  if (/^(gemini|gpt)\b/i.test(normalized) || /^(gemini|gpt)[\s\-_0-9]/i.test(normalized)) {
+    return 'ai_design';
+  }
+  if (/^dh181\b/i.test(normalized) || /^dh181[\s\-_0-9]/i.test(normalized)) {
+    return 'player_design';
+  }
+  return 'player_design';
+}
+
 export type DifficultyRating = 'easy' | 'medium' | 'hard' | 'super_hard';
 
 export const DIFFICULTY_RATINGS: readonly DifficultyRating[] = [

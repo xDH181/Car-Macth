@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyLevelCategory,
   computeLevelAnalytics,
   computeLevelDifficultySummaries,
   computeNextAttemptNumber,
@@ -158,8 +159,18 @@ describe('Telemetry & Analytics Engine', () => {
     expect(byAttempt.get('a3')).toBe('super_hard');
 
     const csv = exportAttemptsToCsv(SAMPLE_ATTEMPTS, ratings);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('Đánh giá độ khó');
     expect(csv).toContain('Khó');
     expect(csv).toContain('Siêu khó');
+  });
+
+  it('classifies levels into tutorial, player_design, and ai_design cleanly', () => {
+    expect(classifyLevelCategory('Level 5 — Classic Harbor', true)).toBe('tutorial');
+    expect(classifyLevelCategory('Gemini - 1', false)).toBe('ai_design');
+    expect(classifyLevelCategory('gpt -  2', false)).toBe('ai_design');
+    expect(classifyLevelCategory('GPT-4o Stage', false)).toBe('ai_design');
+    expect(classifyLevelCategory('DH181 - 2', false)).toBe('player_design');
+    expect(classifyLevelCategory('LV51 - Medium', false)).toBe('player_design');
   });
 });
