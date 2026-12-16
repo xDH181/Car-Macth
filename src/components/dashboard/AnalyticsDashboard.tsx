@@ -8,6 +8,7 @@ import {
   Cloud,
   Download,
   Filter,
+  Gauge,
   HardDrive,
   Layers,
   Magnet,
@@ -22,19 +23,26 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  DIFFICULTY_META,
+  DIFFICULTY_RATINGS,
   computeLevelAnalytics,
+  computeLevelDifficultySummaries,
   computeOverallAnalytics,
   computePlayerAnalytics,
   exportAttemptsToCsv,
   formatDuration,
+  mapAttemptRatingsById,
   normalizePlayerName,
   sumBoosters,
   type AttemptOutcome,
+  type DifficultyRating,
+  type LevelDifficultyRatingRecord,
   type PlayAttemptRecord,
 } from '../../engine';
 import { buildRouteUrl } from '../../hooks/useHashRoute';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import {
+  fetchDifficultyRatings,
   fetchLevelsCatalog,
   fetchPlayAttempts,
   isCloudSyncEnabled,
@@ -58,6 +66,24 @@ function formatDateTime(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+function DifficultyPill({
+  difficulty,
+  suffix,
+}: {
+  difficulty: DifficultyRating;
+  suffix?: string;
+}) {
+  const meta = DIFFICULTY_META[difficulty];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
+    >
+      <span>{meta.labelVi}</span>
+      {suffix && <span className="opacity-80">{suffix}</span>}
+    </span>
+  );
 }
 
 function OutcomePill({ outcome }: { outcome: AttemptOutcome }) {
@@ -119,6 +145,7 @@ export function AnalyticsDashboard({
 }: AnalyticsDashboardProps) {
   const isDesktop = useIsDesktop();
   const [attempts, setAttempts] = useState<PlayAttemptRecord[]>([]);
+  const [ratings, setRatings] = useState<LevelDifficultyRatingRecord[]>([]);
   const [levels, setLevels] = useState<PlayableLevelEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [source, setSource] = useState<'cloud' | 'local'>(() =>
@@ -127,21 +154,26 @@ export function AnalyticsDashboard({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
-  // Filters for Attempt Log
+  // Filters
   const [filterPlayer, setFilterPlayer] = useState<string>('all');
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [filterOutcome, setFilterOutcome] = useState<'all' | AttemptOutcome>('all');
-  const [activeTab, setActiveTab] = useState<'levels' | 'players' | 'attempts'>('levels');
+  const [filterDifficulty, setFilterDifficulty] = useState<'all' | DifficultyRating>('all');
+  const [activeTab, setActiveTab] = useState<'levels' | 'players' | 'ratings' | 'attempts'>(
+    'levels',
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
-    const [attRes, lvlRes] = await Promise.all([
+    const [attRes, lvlRes, ratRes] = await Promise.all([
       fetchPlayAttempts(),
       fetchLevelsCatalog(false),
+      fetchDifficultyRatings(),
     ]);
     setAttempts(attRes.attempts);
     setLevels(lvlRes.entries);
+    setRatings(ratRes.ratings);
     setSource(attRes.source);
     if (attRes.error) {
       setErrorMsg(`Đang dùng dữ liệu local do lỗi kết nối Supabase: ${attRes.error}`);
@@ -163,18 +195,34 @@ export function AnalyticsDashboard({
     [attempts, levels],
   );
   const playerSummaries = useMemo(() => computePlayerAnalytics(attempts), [attempts]);
-
-  const distinctPlayerNames = useMemo(
-    () => playerSummaries.map((p) => p.playerName),
-    [playerSummaries],
+  const levelDifficultySummaries = useMemo(
+    () =>
+      computeLevelDifficultySummaries(
+        ratings,
+        levels.map((e) => ({ id: e.level.id, name: e.level.name })),
+      ),
+    [ratings, levels],
   );
+  const difficultyByLevelId = useMemo(() => {
+    const map = new Map<string, (typeof levelDifficultySummaries)[number]>();
+    for (const s of levelDifficultySummaries) map.set(s.levelId, s);
+    return map;
+  }, [levelDifficultySummaries]);
+  const attemptRatingById = useMemo(() => mapAttemptRatingsById(ratings), [ratings]);
+
+  const distinctPlayerNames = useMemo(() => {
+    const set = new Set<string>(playerSummaries.map((p) => p.playerName));
+    for (const r of ratings) set.add(normalizePlayerName(r.playerName));
+    return Array.from(set);
+  }, [playerSummaries, ratings]);
 
   const distinctLevelOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const e of levels) map.set(e.level.id, e.level.name);
     for (const a of attempts) map.set(a.levelId, a.levelName);
+    for (const r of ratings) map.set(r.levelId, r.levelName);
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [attempts, levels]);
+  }, [attempts, levels, ratings]);
 
   const filteredAttempts = useMemo(() => {
     return attempts.filter((a) => {
@@ -195,9 +243,28 @@ export function AnalyticsDashboard({
     });
   }, [attempts, filterLevel, filterOutcome, filterPlayer]);
 
+  const filteredRatings = useMemo(() => {
+    return ratings.filter((r) => {
+      if (
+        filterPlayer !== 'all' &&
+        normalizePlayerName(r.playerName).toLowerCase() !==
+          normalizePlayerName(filterPlayer).toLowerCase()
+      ) {
+        return false;
+      }
+      if (filterLevel !== 'all' && r.levelId !== filterLevel) {
+        return false;
+      }
+      if (filterDifficulty !== 'all' && r.difficulty !== filterDifficulty) {
+        return false;
+      }
+      return true;
+    });
+  }, [ratings, filterDifficulty, filterLevel, filterPlayer]);
+
   const handleExportCsv = () => {
     const target = filteredAttempts.length > 0 ? filteredAttempts : attempts;
-    const csv = exportAttemptsToCsv(target);
+    const csv = exportAttemptsToCsv(target, ratings);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -224,12 +291,14 @@ export function AnalyticsDashboard({
     { key: 'magnet', label: 'Nam châm', count: overall.boostersBreakdown.magnet, Icon: Magnet, tone: 'text-rose-300' },
   ];
 
-  const hasActiveFilter =
+  const hasAttemptFilter =
     filterPlayer !== 'all' || filterLevel !== 'all' || filterOutcome !== 'all';
+  const hasRatingFilter =
+    filterPlayer !== 'all' || filterLevel !== 'all' || filterDifficulty !== 'all';
 
   return (
     <div className="min-h-screen bg-studio-bg text-slate-50">
-      {/* Slim 1-Row Header (never wraps into a wall on phones!) */}
+      {/* Slim 1-Row Header */}
       <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur-md">
         <div className="mx-auto flex h-[56px] max-w-[1280px] items-center justify-between gap-2 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -379,12 +448,12 @@ export function AnalyticsDashboard({
               {overall.wins > 0 ? formatDuration(overall.avgWinDurationSeconds) : '—'}
             </div>
             <div className="mt-0.5 text-[11px] text-amber-300 tabular-nums">
-              {overall.totalBoostersUsed} lượt trợ giúp
+              {overall.totalBoostersUsed} trợ giúp · {ratings.length} đánh giá
             </div>
           </div>
         </section>
 
-        {/* Sleek Single-Row Booster Summary Strip (no bloated 4-card wall!) */}
+        {/* Sleek Single-Row Booster Summary Strip */}
         {overall.totalBoostersUsed > 0 && (
           <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-studio-border bg-studio-panel/90 px-3.5 py-2.5 text-xs">
             <span className="flex items-center gap-1.5 font-semibold text-slate-300">
@@ -407,13 +476,13 @@ export function AnalyticsDashboard({
         )}
 
         {/* Empty State */}
-        {!loading && attempts.length === 0 ? (
+        {!loading && attempts.length === 0 && ratings.length === 0 ? (
           <section className="rounded-2xl border border-dashed border-studio-border bg-studio-panel px-5 py-10 text-center">
             <p className="font-display text-base font-bold text-white sm:text-lg">
               Chưa có lượt chơi nào được ghi nhận
             </p>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400">
-              Gửi link trang chơi thử cho bạn bè hoặc tự mở chơi thử — kết quả thời gian, trợ giúp và thắng/thua sẽ hiện ngay tại đây.
+              Gửi link trang chơi thử cho bạn bè hoặc tự mở chơi thử — kết quả thời gian, trợ giúp, độ khó và thắng/thua sẽ hiện ngay tại đây.
             </p>
             <button
               type="button"
@@ -425,24 +494,24 @@ export function AnalyticsDashboard({
             </button>
           </section>
         ) : (
-          /* Main Analytics Card with Clean Segmented Tabs */
+          /* Main Analytics Card with Clean 4-Tab Switcher */
           <section className="space-y-3.5 rounded-2xl border border-studio-border bg-studio-panel p-3.5 shadow-lg sm:space-y-4 sm:p-5">
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-studio-bg/80 p-1 sm:inline-flex">
+            <div className="grid grid-cols-4 gap-1 rounded-xl bg-studio-bg/80 p-1 sm:inline-flex sm:gap-1.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('levels')}
-                className={`rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-4 ${
+                className={`rounded-lg px-2 py-2 text-[11px] font-bold transition sm:px-4 sm:text-xs ${
                   activeTab === 'levels'
                     ? 'bg-sky-500 text-slate-950 shadow'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Màn chơi ({levelSummaries.length})
+                Màn ({levelSummaries.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('players')}
-                className={`rounded-lg px-2 py-2 text-xs font-bold transition sm:px-4 ${
+                className={`rounded-lg px-2 py-2 text-[11px] font-bold transition sm:px-4 sm:text-xs ${
                   activeTab === 'players'
                     ? 'bg-sky-500 text-slate-950 shadow'
                     : 'text-slate-300 hover:text-white'
@@ -452,8 +521,19 @@ export function AnalyticsDashboard({
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('ratings')}
+                className={`rounded-lg px-2 py-2 text-[11px] font-bold transition sm:px-4 sm:text-xs ${
+                  activeTab === 'ratings'
+                    ? 'bg-sky-500 text-slate-950 shadow'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Độ khó ({ratings.length})
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('attempts')}
-                className={`rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-4 ${
+                className={`rounded-lg px-2 py-2 text-[11px] font-bold transition sm:px-4 sm:text-xs ${
                   activeTab === 'attempts'
                     ? 'bg-sky-500 text-slate-950 shadow'
                     : 'text-slate-300 hover:text-white'
@@ -471,104 +551,132 @@ export function AnalyticsDashboard({
                     <thead>
                       <tr className="border-b border-studio-border text-[11px] uppercase tracking-wider text-slate-400">
                         <th className="py-2.5 pr-3">Màn chơi</th>
+                        <th className="px-2 py-2.5 text-center">Độ khó đánh giá</th>
                         <th className="px-2 py-2.5 text-center">Người chơi</th>
                         <th className="px-2 py-2.5 text-center">Thắng / Tổng</th>
                         <th className="px-3 py-2.5">Tỉ lệ thắng</th>
                         <th className="px-2 py-2.5 text-center">TB qua màn</th>
-                        <th className="py-2.5 pl-2 text-right">TB trợ giúp / lượt</th>
+                        <th className="py-2.5 pl-2 text-right">TB trợ giúp</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-studio-border/60 tabular-nums">
-                      {levelSummaries.map((lvl) => (
-                        <tr
-                          key={lvl.levelId}
-                          className="cursor-pointer transition hover:bg-studio-elevated/50"
-                          onClick={() => {
-                            setFilterLevel(lvl.levelId);
-                            setFilterPlayer('all');
-                            setActiveTab('attempts');
-                          }}
-                        >
-                          <td className="py-3 pr-3 font-semibold text-white">{lvl.levelName}</td>
-                          <td className="px-2 py-3 text-center text-slate-200">
-                            {lvl.uniquePlayers}
-                          </td>
-                          <td className="px-2 py-3 text-center">
-                            <span className="font-bold text-emerald-300">{lvl.wins}</span>
-                            <span className="text-slate-400"> / {lvl.totalAttempts}</span>
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex items-center gap-2">
-                              <div className="h-2 w-20 overflow-hidden rounded-full bg-studio-bg">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    lvl.winRatePct >= 65
-                                      ? 'bg-emerald-400'
-                                      : lvl.winRatePct >= 35
-                                        ? 'bg-amber-400'
-                                        : 'bg-rose-400'
-                                  }`}
-                                  style={{ width: `${lvl.winRatePct}%` }}
+                      {levelSummaries.map((lvl) => {
+                        const diffSum = difficultyByLevelId.get(lvl.levelId);
+                        return (
+                          <tr
+                            key={lvl.levelId}
+                            className="cursor-pointer transition hover:bg-studio-elevated/50"
+                            onClick={() => {
+                              setFilterLevel(lvl.levelId);
+                              setFilterPlayer('all');
+                              setActiveTab('attempts');
+                            }}
+                          >
+                            <td className="py-3 pr-3 font-semibold text-white">{lvl.levelName}</td>
+                            <td className="px-2 py-3 text-center">
+                              {diffSum?.dominantDifficulty ? (
+                                <DifficultyPill
+                                  difficulty={diffSum.dominantDifficulty}
+                                  suffix={`(${diffSum.totalRatings})`}
                                 />
+                              ) : (
+                                <span className="text-slate-500">—</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-3 text-center text-slate-200">
+                              {lvl.uniquePlayers}
+                            </td>
+                            <td className="px-2 py-3 text-center">
+                              <span className="font-bold text-emerald-300">{lvl.wins}</span>
+                              <span className="text-slate-400"> / {lvl.totalAttempts}</span>
+                            </td>
+                            <td className="px-3 py-3">
+                              <div className="flex items-center gap-2">
+                                <div className="h-2 w-20 overflow-hidden rounded-full bg-studio-bg">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      lvl.winRatePct >= 65
+                                        ? 'bg-emerald-400'
+                                        : lvl.winRatePct >= 35
+                                          ? 'bg-amber-400'
+                                          : 'bg-rose-400'
+                                    }`}
+                                    style={{ width: `${lvl.winRatePct}%` }}
+                                  />
+                                </div>
+                                <span className="font-bold text-slate-200">{lvl.winRatePct}%</span>
                               </div>
-                              <span className="font-bold text-slate-200">{lvl.winRatePct}%</span>
-                            </div>
-                          </td>
-                          <td className="px-2 py-3 text-center font-semibold text-sky-300">
-                            {lvl.wins > 0 ? formatDuration(lvl.avgWinDurationSeconds) : '—'}
-                          </td>
-                          <td className="py-3 pl-2 text-right font-semibold text-amber-300">
-                            {lvl.avgBoostersPerAttempt}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="px-2 py-3 text-center font-semibold text-sky-300">
+                              {lvl.wins > 0 ? formatDuration(lvl.avgWinDurationSeconds) : '—'}
+                            </td>
+                            <td className="py-3 pl-2 text-right font-semibold text-amber-300">
+                              {lvl.avgBoostersPerAttempt}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {levelSummaries.map((lvl) => (
-                    <button
-                      key={lvl.levelId}
-                      type="button"
-                      onClick={() => {
-                        setFilterLevel(lvl.levelId);
-                        setFilterPlayer('all');
-                        setActiveTab('attempts');
-                      }}
-                      className="flex w-full flex-col gap-2 rounded-xl border border-studio-border bg-studio-elevated/70 p-3 text-left transition active:scale-[0.99]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-display text-sm font-bold text-white">
-                          {lvl.levelName}
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-emerald-300 tabular-nums">
-                          {lvl.winRatePct}%
-                          <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-bg">
-                        <div
-                          className={`h-full rounded-full ${
-                            lvl.winRatePct >= 65
-                              ? 'bg-emerald-400'
-                              : lvl.winRatePct >= 35
-                                ? 'bg-amber-400'
-                                : 'bg-rose-400'
-                          }`}
-                          style={{ width: `${lvl.winRatePct}%` }}
-                        />
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 tabular-nums">
-                        <span>
-                          {lvl.uniquePlayers} người · <strong className="text-emerald-300">{lvl.wins}</strong>/{lvl.totalAttempts} lượt thắng
-                        </span>
-                        <span>
-                          TB {lvl.wins > 0 ? formatDuration(lvl.avgWinDurationSeconds) : '—'} · {lvl.avgBoostersPerAttempt} trợ giúp
-                        </span>
-                      </div>
-                    </button>
-                  ))}
+                  {levelSummaries.map((lvl) => {
+                    const diffSum = difficultyByLevelId.get(lvl.levelId);
+                    return (
+                      <button
+                        key={lvl.levelId}
+                        type="button"
+                        onClick={() => {
+                          setFilterLevel(lvl.levelId);
+                          setFilterPlayer('all');
+                          setActiveTab('attempts');
+                        }}
+                        className="flex w-full flex-col gap-2 rounded-xl border border-studio-border bg-studio-elevated/70 p-3 text-left transition active:scale-[0.99]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate font-display text-sm font-bold text-white">
+                              {lvl.levelName}
+                            </span>
+                            {diffSum?.dominantDifficulty && (
+                              <DifficultyPill
+                                difficulty={diffSum.dominantDifficulty}
+                                suffix={`(${diffSum.totalRatings})`}
+                              />
+                            )}
+                          </div>
+                          <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-emerald-300 tabular-nums">
+                            {lvl.winRatePct}%
+                            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-bg">
+                          <div
+                            className={`h-full rounded-full ${
+                              lvl.winRatePct >= 65
+                                ? 'bg-emerald-400'
+                                : lvl.winRatePct >= 35
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-400'
+                            }`}
+                            style={{ width: `${lvl.winRatePct}%` }}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 tabular-nums">
+                          <span>
+                            {lvl.uniquePlayers} người ·{' '}
+                            <strong className="text-emerald-300">{lvl.wins}</strong>/
+                            {lvl.totalAttempts} lượt thắng
+                          </span>
+                          <span>
+                            TB {lvl.wins > 0 ? formatDuration(lvl.avgWinDurationSeconds) : '—'} ·{' '}
+                            {lvl.avgBoostersPerAttempt} trợ giúp
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
 
@@ -660,10 +768,192 @@ export function AnalyticsDashboard({
                 </div>
               ))}
 
-            {/* TAB 3: DETAILED ATTEMPT HISTORY */}
+            {/* TAB 3: PLAYER DIFFICULTY RATINGS */}
+            {activeTab === 'ratings' && (
+              <div className="space-y-4">
+                {ratings.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-studio-border p-8 text-center">
+                    <Gauge className="mx-auto h-7 w-7 text-slate-500" />
+                    <p className="mt-2 font-display text-sm font-bold text-white">
+                      Chưa có đánh giá độ khó nào
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Sau khi người chơi hoàn thành màn tự tạo, họ có thể chọn nhãn Dễ / Vừa / Khó / Siêu khó và kết quả sẽ hiện tại đây.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Per-level Difficulty Distribution Summary */}
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {levelDifficultySummaries.map((sum) => (
+                        <div
+                          key={sum.levelId}
+                          className="space-y-2 rounded-xl border border-studio-border bg-studio-bg/70 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-display text-xs font-bold text-white">
+                              {sum.levelName}
+                            </span>
+                            {sum.dominantDifficulty && (
+                              <DifficultyPill difficulty={sum.dominantDifficulty} />
+                            )}
+                          </div>
+
+                          {/* Segmented Proportion Bar */}
+                          <div className="flex h-2 w-full overflow-hidden rounded-full bg-studio-panel">
+                            {DIFFICULTY_RATINGS.map((diff) => {
+                              const pct =
+                                sum.totalRatings > 0
+                                  ? (sum.counts[diff] / sum.totalRatings) * 100
+                                  : 0;
+                              if (pct <= 0) return null;
+                              return (
+                                <div
+                                  key={diff}
+                                  className={DIFFICULTY_META[diff].barClass}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-300 tabular-nums">
+                            {DIFFICULTY_RATINGS.map((diff) =>
+                              sum.counts[diff] > 0 ? (
+                                <span key={diff}>
+                                  {DIFFICULTY_META[diff].labelVi}:{' '}
+                                  <strong className="text-white">{sum.counts[diff]}</strong>
+                                </span>
+                              ) : null,
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Filter Bar for Ratings Log */}
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-studio-border bg-studio-bg/70 p-2.5 text-xs sm:flex sm:flex-wrap sm:items-center">
+                      <div className="hidden items-center text-slate-400 sm:flex">
+                        <Filter className="h-3.5 w-3.5" />
+                      </div>
+                      <select
+                        aria-label="Lọc đánh giá theo người chơi"
+                        value={filterPlayer}
+                        onChange={(e) => setFilterPlayer(e.target.value)}
+                        className="h-9 rounded-lg border border-studio-border bg-studio-panel px-2.5 text-xs font-semibold text-white"
+                      >
+                        <option value="all">Tất cả người chơi</option>
+                        {distinctPlayerNames.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label="Lọc đánh giá theo màn chơi"
+                        value={filterLevel}
+                        onChange={(e) => setFilterLevel(e.target.value)}
+                        className="h-9 rounded-lg border border-studio-border bg-studio-panel px-2.5 text-xs font-semibold text-white"
+                      >
+                        <option value="all">Tất cả màn chơi</option>
+                        {distinctLevelOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label="Lọc theo nhãn độ khó"
+                        value={filterDifficulty}
+                        onChange={(e) =>
+                          setFilterDifficulty(e.target.value as 'all' | DifficultyRating)
+                        }
+                        className="h-9 rounded-lg border border-studio-border bg-studio-panel px-2.5 text-xs font-semibold text-white"
+                      >
+                        <option value="all">Mọi độ khó</option>
+                        {DIFFICULTY_RATINGS.map((d) => (
+                          <option key={d} value={d}>
+                            {DIFFICULTY_META[d].labelVi}
+                          </option>
+                        ))}
+                      </select>
+
+                      {hasRatingFilter && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterPlayer('all');
+                            setFilterLevel('all');
+                            setFilterDifficulty('all');
+                          }}
+                          className="h-9 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          Xóa lọc
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Who Rated What Log */}
+                    {isDesktop ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-studio-border text-[11px] uppercase tracking-wider text-slate-400">
+                              <th className="py-2.5 pr-3">Người chơi</th>
+                              <th className="px-2 py-2.5">Màn chơi</th>
+                              <th className="px-2 py-2.5">Nhãn độ khó</th>
+                              <th className="py-2.5 pl-2 text-right">Thời điểm</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-studio-border/60 tabular-nums">
+                            {filteredRatings.map((r) => (
+                              <tr key={r.id} className="hover:bg-studio-elevated/40">
+                                <td className="py-2.5 pr-3 font-bold text-sky-300">
+                                  {r.playerName}
+                                </td>
+                                <td className="px-2 py-2.5 font-medium text-white">
+                                  {r.levelName}
+                                </td>
+                                <td className="px-2 py-2.5">
+                                  <DifficultyPill difficulty={r.difficulty} />
+                                </td>
+                                <td className="py-2.5 pl-2 text-right text-slate-400">
+                                  {formatDateTime(r.updatedAt)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {filteredRatings.map((r) => (
+                          <div
+                            key={r.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-elevated/70 p-3 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-bold text-white">{r.levelName}</div>
+                              <div className="text-[11px] text-slate-400 tabular-nums">
+                                <strong className="text-sky-300">{r.playerName}</strong> ·{' '}
+                                {formatDateTime(r.updatedAt)}
+                              </div>
+                            </div>
+                            <DifficultyPill difficulty={r.difficulty} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* TAB 4: DETAILED ATTEMPT HISTORY */}
             {activeTab === 'attempts' && (
               <div className="space-y-3">
-                {/* Clean Filter Bar */}
                 <div className="grid grid-cols-1 gap-2 rounded-xl border border-studio-border bg-studio-bg/70 p-2.5 text-xs sm:flex sm:flex-wrap sm:items-center">
                   <div className="hidden items-center text-slate-400 sm:flex">
                     <Filter className="h-3.5 w-3.5" />
@@ -710,7 +1000,7 @@ export function AnalyticsDashboard({
                     <option value="abandoned">Chơi lại / Bỏ dở</option>
                   </select>
 
-                  {hasActiveFilter && (
+                  {hasAttemptFilter && (
                     <button
                       type="button"
                       onClick={() => {
@@ -734,65 +1024,84 @@ export function AnalyticsDashboard({
                           <th className="px-2 py-2.5">Màn chơi</th>
                           <th className="px-2 py-2.5 text-center">Lần</th>
                           <th className="px-2 py-2.5">Kết quả</th>
+                          <th className="px-2 py-2.5 text-center">Độ khó</th>
                           <th className="px-2 py-2.5 text-center">Thời gian</th>
                           <th className="px-2 py-2.5">Trợ giúp đã dùng</th>
                           <th className="py-2.5 pl-2 text-right">Thời điểm</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-studio-border/60 tabular-nums">
-                        {filteredAttempts.map((a) => (
-                          <tr key={a.id} className="hover:bg-studio-elevated/40">
-                            <td className="py-2.5 pr-3 font-bold text-sky-300">{a.playerName}</td>
-                            <td className="px-2 py-2.5 font-medium text-white">{a.levelName}</td>
-                            <td className="px-2 py-2.5 text-center font-bold text-slate-300">
-                              #{a.attemptNumber}
-                            </td>
-                            <td className="px-2 py-2.5">
-                              <OutcomePill outcome={a.outcome} />
-                            </td>
-                            <td className="px-2 py-2.5 text-center font-semibold text-sky-200">
-                              {formatDuration(a.durationSeconds)}
-                              <span className="ml-1 text-[10px] text-slate-400">
-                                ({a.movesCount} bước)
-                              </span>
-                            </td>
-                            <td className="px-2 py-2.5">
-                              <UsedBoosterBadges boosters={a.boosters} />
-                            </td>
-                            <td className="py-2.5 pl-2 text-right text-slate-400">
-                              {formatDateTime(a.createdAt)}
-                            </td>
-                          </tr>
-                        ))}
+                        {filteredAttempts.map((a) => {
+                          const diff = attemptRatingById.get(a.id);
+                          return (
+                            <tr key={a.id} className="hover:bg-studio-elevated/40">
+                              <td className="py-2.5 pr-3 font-bold text-sky-300">
+                                {a.playerName}
+                              </td>
+                              <td className="px-2 py-2.5 font-medium text-white">{a.levelName}</td>
+                              <td className="px-2 py-2.5 text-center font-bold text-slate-300">
+                                #{a.attemptNumber}
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <OutcomePill outcome={a.outcome} />
+                              </td>
+                              <td className="px-2 py-2.5 text-center">
+                                {diff ? (
+                                  <DifficultyPill difficulty={diff} />
+                                ) : (
+                                  <span className="text-slate-500">—</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-2.5 text-center font-semibold text-sky-200">
+                                {formatDuration(a.durationSeconds)}
+                                <span className="ml-1 text-[10px] text-slate-400">
+                                  ({a.movesCount} bước)
+                                </span>
+                              </td>
+                              <td className="px-2 py-2.5">
+                                <UsedBoosterBadges boosters={a.boosters} />
+                              </td>
+                              <td className="py-2.5 pl-2 text-right text-slate-400">
+                                {formatDateTime(a.createdAt)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {filteredAttempts.map((a) => (
-                      <div
-                        key={a.id}
-                        className="space-y-2 rounded-xl border border-studio-border bg-studio-elevated/70 p-3 text-xs"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="truncate font-bold text-white">{a.levelName}</div>
-                            <div className="text-[11px] text-slate-400 tabular-nums">
-                              <strong className="text-sky-300">{a.playerName}</strong> · Lần #
-                              {a.attemptNumber} · {formatDateTime(a.createdAt)}
+                    {filteredAttempts.map((a) => {
+                      const diff = attemptRatingById.get(a.id);
+                      return (
+                        <div
+                          key={a.id}
+                          className="space-y-2 rounded-xl border border-studio-border bg-studio-elevated/70 p-3 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate font-bold text-white">{a.levelName}</div>
+                              <div className="text-[11px] text-slate-400 tabular-nums">
+                                <strong className="text-sky-300">{a.playerName}</strong> · Lần #
+                                {a.attemptNumber} · {formatDateTime(a.createdAt)}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1">
+                              <OutcomePill outcome={a.outcome} />
+                              {diff && <DifficultyPill difficulty={diff} />}
                             </div>
                           </div>
-                          <OutcomePill outcome={a.outcome} />
-                        </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-studio-border/60 pt-2 text-[11px] tabular-nums">
-                          <span className="font-semibold text-sky-200">
-                            {formatDuration(a.durationSeconds)} · {a.movesCount} bước
-                          </span>
-                          <UsedBoosterBadges boosters={a.boosters} />
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-studio-border/60 pt-2 text-[11px] tabular-nums">
+                            <span className="font-semibold text-sky-200">
+                              {formatDuration(a.durationSeconds)} · {a.movesCount} bước
+                            </span>
+                            <UsedBoosterBadges boosters={a.boosters} />
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

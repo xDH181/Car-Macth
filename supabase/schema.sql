@@ -81,3 +81,39 @@ drop policy if exists "Allow public insert attempts" on public.car_match_play_at
 create policy "Allow public insert attempts"
   on public.car_match_play_attempts for insert
   with check (true);
+
+-- 4. Bảng ghi nhận đánh giá độ khó của người chơi cho các màn tự tạo
+create table if not exists public.car_match_level_ratings (
+  id uuid primary key default gen_random_uuid(),
+  attempt_id text not null unique,
+  player_name text not null,
+  level_id text not null,
+  level_name text not null,
+  difficulty text not null check (difficulty in ('easy', 'medium', 'hard', 'super_hard')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_car_match_ratings_level
+  on public.car_match_level_ratings (level_id, created_at desc);
+
+create index if not exists idx_car_match_ratings_player
+  on public.car_match_level_ratings (player_name, created_at desc);
+
+alter table public.car_match_level_ratings enable row level security;
+
+drop policy if exists "Allow public read ratings" on public.car_match_level_ratings;
+create policy "Allow public read ratings"
+  on public.car_match_level_ratings for select
+  using (true);
+
+drop policy if exists "Allow public insert ratings" on public.car_match_level_ratings;
+create policy "Allow public insert ratings"
+  on public.car_match_level_ratings for insert
+  with check (true);
+
+drop policy if exists "Allow public update ratings" on public.car_match_level_ratings;
+create policy "Allow public update ratings"
+  on public.car_match_level_ratings for update
+  using (true)
+  with check (true);

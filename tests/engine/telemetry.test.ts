@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeLevelAnalytics,
+  computeLevelDifficultySummaries,
   computeNextAttemptNumber,
   computeOverallAnalytics,
   computePlayerAnalytics,
   computePlayerLevelStats,
   exportAttemptsToCsv,
   formatDuration,
+  mapAttemptRatingsById,
+  type LevelDifficultyRatingRecord,
   type PlayAttemptRecord,
 } from '../../src/engine';
 
@@ -105,5 +108,58 @@ describe('Telemetry & Analytics Engine', () => {
     expect(csv).toContain('Level 5 — Classic Harbor');
     expect(csv).toContain('Thành công');
     expect(csv).toContain('Thất bại');
+  });
+
+  it('aggregates per-level difficulty ratings and embeds labels into CSV export', () => {
+    const ratings: LevelDifficultyRatingRecord[] = [
+      {
+        id: 'r1',
+        attemptId: 'a2',
+        playerName: 'Minh',
+        levelId: 'custom-1',
+        levelName: 'LV51 - Medium',
+        difficulty: 'hard',
+        createdAt: '2026-12-17T01:06:00.000Z',
+        updatedAt: '2026-12-17T01:06:00.000Z',
+      },
+      {
+        id: 'r2',
+        attemptId: 'a3',
+        playerName: 'Lan',
+        levelId: 'custom-1',
+        levelName: 'LV51 - Medium',
+        difficulty: 'super_hard',
+        createdAt: '2026-12-17T01:12:00.000Z',
+        updatedAt: '2026-12-17T01:12:00.000Z',
+      },
+      {
+        id: 'r3',
+        attemptId: 'a4',
+        playerName: 'Huy',
+        levelId: 'custom-1',
+        levelName: 'LV51 - Medium',
+        difficulty: 'super_hard',
+        createdAt: '2026-12-17T01:15:00.000Z',
+        updatedAt: '2026-12-17T01:15:00.000Z',
+      },
+    ];
+
+    const summaries = computeLevelDifficultySummaries(ratings);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      levelId: 'custom-1',
+      totalRatings: 3,
+      dominantDifficulty: 'super_hard',
+      counts: { easy: 0, medium: 0, hard: 1, super_hard: 2 },
+    });
+
+    const byAttempt = mapAttemptRatingsById(ratings);
+    expect(byAttempt.get('a2')).toBe('hard');
+    expect(byAttempt.get('a3')).toBe('super_hard');
+
+    const csv = exportAttemptsToCsv(SAMPLE_ATTEMPTS, ratings);
+    expect(csv).toContain('Đánh giá độ khó');
+    expect(csv).toContain('Khó');
+    expect(csv).toContain('Siêu khó');
   });
 });

@@ -3,6 +3,7 @@ dist/
 .vite/
 .vercel/
 *.local
+backups/
 scratch/
 .codex/
 .DS_Store

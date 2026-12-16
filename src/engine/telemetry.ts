@@ -2,6 +2,86 @@ import type { LevelDefinition } from './types';
 
 export type AttemptOutcome = 'won' | 'lost' | 'abandoned';
 
+export type DifficultyRating = 'easy' | 'medium' | 'hard' | 'super_hard';
+
+export const DIFFICULTY_RATINGS: readonly DifficultyRating[] = [
+  'easy',
+  'medium',
+  'hard',
+  'super_hard',
+] as const;
+
+export const DIFFICULTY_META: Record<
+  DifficultyRating,
+  {
+    labelVi: string;
+    badgeClass: string;
+    activeClass: string;
+    barClass: string;
+  }
+> = {
+  easy: {
+    labelVi: 'Dễ',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
+    activeClass: 'border-emerald-400 bg-emerald-500/25 text-emerald-100 ring-1 ring-emerald-400/60',
+    barClass: 'bg-emerald-400',
+  },
+  medium: {
+    labelVi: 'Vừa',
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-400/40',
+    activeClass: 'border-sky-400 bg-sky-500/25 text-sky-100 ring-1 ring-sky-400/60',
+    barClass: 'bg-sky-400',
+  },
+  hard: {
+    labelVi: 'Khó',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+    activeClass: 'border-amber-400 bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/60',
+    barClass: 'bg-amber-400',
+  },
+  super_hard: {
+    labelVi: 'Siêu khó',
+    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+    activeClass: 'border-rose-400 bg-rose-500/25 text-rose-100 ring-1 ring-rose-400/60',
+    barClass: 'bg-rose-400',
+  },
+};
+
+export interface LevelDifficultyRatingRecord {
+  id: string;
+  attemptId: string;
+  playerName: string;
+  levelId: string;
+  levelName: string;
+  difficulty: DifficultyRating;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NewDifficultyRatingInput = Omit<
+  LevelDifficultyRatingRecord,
+  'id' | 'createdAt' | 'updatedAt'
+>;
+
+export type DifficultyBreakdown = Record<DifficultyRating, number>;
+
+export interface LevelDifficultySummary {
+  levelId: string;
+  levelName: string;
+  totalRatings: number;
+  counts: DifficultyBreakdown;
+  dominantDifficulty: DifficultyRating | null;
+}
+
+export function isDifficultyRating(value: unknown): value is DifficultyRating {
+  return (
+    value === 'easy' || value === 'medium' || value === 'hard' || value === 'super_hard'
+  );
+}
+
+export function emptyDifficultyBreakdown(): DifficultyBreakdown {
+  return { easy: 0, medium: 0, hard: 0, super_hard: 0 };
+}
+
 export interface BoosterUsageCounts {
   undo: number;
   shuffle: number;
@@ -332,6 +412,66 @@ export function computePlayerAnalytics(attempts: PlayAttemptRecord[]): PlayerAna
     .sort((a, b) => b.lastPlayedAt.localeCompare(a.lastPlayedAt));
 }
 
+export function computeLevelDifficultySummaries(
+  ratings: LevelDifficultyRatingRecord[],
+  knownLevels: Array<Pick<LevelDefinition, 'id' | 'name'>> = [],
+): LevelDifficultySummary[] {
+  const nameMap = new Map<string, string>();
+  for (const lvl of knownLevels) nameMap.set(lvl.id, lvl.name);
+
+  const map = new Map<
+    string,
+    { levelId: string; levelName: string; counts: DifficultyBreakdown; totalRatings: number }
+  >();
+
+  for (const r of ratings) {
+    let bucket = map.get(r.levelId);
+    if (!bucket) {
+      bucket = {
+        levelId: r.levelId,
+        levelName: nameMap.get(r.levelId) ?? r.levelName,
+        counts: emptyDifficultyBreakdown(),
+        totalRatings: 0,
+      };
+      map.set(r.levelId, bucket);
+    }
+    bucket.counts[r.difficulty] += 1;
+    bucket.totalRatings += 1;
+  }
+
+  return Array.from(map.values())
+    .map((b) => {
+      let dominant: DifficultyRating | null = null;
+      let maxCount = 0;
+      for (const diff of DIFFICULTY_RATINGS) {
+        if (b.counts[diff] > maxCount) {
+          maxCount = b.counts[diff];
+          dominant = diff;
+        }
+      }
+      return {
+        levelId: b.levelId,
+        levelName: b.levelName,
+        totalRatings: b.totalRatings,
+        counts: b.counts,
+        dominantDifficulty: dominant,
+      };
+    })
+    .sort((a, b) => b.totalRatings - a.totalRatings);
+}
+
+export function mapAttemptRatingsById(
+  ratings: LevelDifficultyRatingRecord[],
+): Map<string, DifficultyRating> {
+  const map = new Map<string, DifficultyRating>();
+  for (const r of ratings) {
+    if (r.attemptId) {
+      map.set(r.attemptId, r.difficulty);
+    }
+  }
+  return map;
+}
+
 export function formatDuration(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(safe / 60);
@@ -347,7 +487,11 @@ function csvEscape(value: string | number): string {
   return str;
 }
 
-export function exportAttemptsToCsv(attempts: PlayAttemptRecord[]): string {
+export function exportAttemptsToCsv(
+  attempts: PlayAttemptRecord[],
+  ratings: LevelDifficultyRatingRecord[] = [],
+): string {
+  const ratingByAttempt = mapAttemptRatingsById(ratings);
   const header = [
     'Người chơi',
     'Mã màn',
@@ -361,6 +505,7 @@ export function exportAttemptsToCsv(attempts: PlayAttemptRecord[]): string {
     'Đẩy 3 xe',
     'Nam châm',
     'Tổng trợ giúp',
+    'Đánh giá độ khó',
     'Thời điểm',
   ];
 
@@ -370,8 +515,9 @@ export function exportAttemptsToCsv(attempts: PlayAttemptRecord[]): string {
     abandoned: 'Chơi lại / Bỏ dở',
   };
 
-  const rows = attempts.map((a) =>
-    [
+  const rows = attempts.map((a) => {
+    const diff = ratingByAttempt.get(a.id);
+    return [
       a.playerName,
       a.levelId,
       a.levelName,
@@ -384,11 +530,12 @@ export function exportAttemptsToCsv(attempts: PlayAttemptRecord[]): string {
       a.boosters.pushOut,
       a.boosters.magnet,
       a.totalBoostersUsed,
+      diff ? DIFFICULTY_META[diff].labelVi : '',
       a.createdAt,
     ]
       .map(csvEscape)
-      .join(','),
-  );
+      .join(',');
+  });
 
   // UTF-8 BOM so Microsoft Excel renders Vietnamese diacritics properly
   return '\uFEFF' + [header.map(csvEscape).join(','), ...rows].join('\r\n');

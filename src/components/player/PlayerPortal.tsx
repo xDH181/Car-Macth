@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { getCarSpriteUrl } from '../../assets/spriteCatalog';
 import {
+  DIFFICULTY_META,
+  DIFFICULTY_RATINGS,
   computeNextAttemptNumber,
   computePlayerLevelStats,
   countRemainingCars,
@@ -34,6 +36,7 @@ import {
   type ActionResult,
   type AttemptOutcome,
   type BoosterUsageCounts,
+  type DifficultyRating,
   type GameState,
   type GridPos,
   type LevelDefinition,
@@ -45,6 +48,7 @@ import {
   isCloudSyncEnabled,
   loadRememberedPlayerName,
   recordPlayAttempt,
+  saveDifficultyRating,
   saveRememberedPlayerName,
   type PlayableLevelEntry,
 } from '../../services/playtestRepository';
@@ -75,15 +79,20 @@ export function PlayerPortal() {
   const [boostersUsed, setBoostersUsed] = useState<BoosterUsageCounts>(() => emptyBoosters());
   const [toast, setToast] = useState<string | null>(null);
   const [lastRecordedSummary, setLastRecordedSummary] = useState<{
+    attemptId: string;
     durationSeconds: number;
     movesCount: number;
     totalBoostersUsed: number;
     syncedToCloud: boolean;
   } | null>(null);
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyRating | null>(null);
+  const [ratingSaving, setRatingSaving] = useState<boolean>(false);
+  const [ratingSavedLabel, setRatingSavedLabel] = useState<string | null>(null);
 
   const attemptLoggedRef = useRef<boolean>(false);
   const startedAtMsRef = useRef<number>(Date.now());
   const boostersUsedRef = useRef<BoosterUsageCounts>(emptyBoosters());
+  const pendingDifficultyRef = useRef<DifficultyRating | null>(null);
   boostersUsedRef.current = boostersUsed;
 
   const showToast = useCallback((msg: string) => {
@@ -150,13 +159,56 @@ export function PlayerPortal() {
 
       setAttempts((prev) => [res.record, ...prev]);
       setLastRecordedSummary({
+        attemptId: res.record.id,
         durationSeconds,
         movesCount: snapshotState.moveCount,
         totalBoostersUsed: sumBoosters(usedBoosters),
         syncedToCloud: res.syncedToCloud,
       });
+
+      // If player already tapped a difficulty label while attempt insert was in flight, save now
+      if (pendingDifficultyRef.current) {
+        const queued = pendingDifficultyRef.current;
+        pendingDifficultyRef.current = null;
+        setRatingSaving(true);
+        await saveDifficultyRating({
+          attemptId: res.record.id,
+          playerName,
+          levelId: snapshotState.levelId,
+          levelName: snapshotState.levelName,
+          difficulty: queued,
+        });
+        setRatingSaving(false);
+        setRatingSavedLabel(DIFFICULTY_META[queued].labelVi);
+      }
     },
     [playerName],
+  );
+
+  const handleSelectDifficulty = useCallback(
+    async (difficulty: DifficultyRating) => {
+      if (!activeEntry || activeEntry.isSample || !gameState) return;
+      setSelectedDifficulty(difficulty);
+      setRatingSavedLabel(null);
+
+      const attemptId = lastRecordedSummary?.attemptId;
+      if (!attemptId) {
+        pendingDifficultyRef.current = difficulty;
+        return;
+      }
+
+      setRatingSaving(true);
+      await saveDifficultyRating({
+        attemptId,
+        playerName,
+        levelId: gameState.levelId,
+        levelName: gameState.levelName,
+        difficulty,
+      });
+      setRatingSaving(false);
+      setRatingSavedLabel(DIFFICULTY_META[difficulty].labelVi);
+    },
+    [activeEntry, gameState, lastRecordedSummary?.attemptId, playerName],
   );
 
   const launchLevel = useCallback(
@@ -177,6 +229,10 @@ export function PlayerPortal() {
       setElapsedSeconds(0);
       setBoostersUsed(emptyBoosters());
       setLastRecordedSummary(null);
+      setSelectedDifficulty(null);
+      setRatingSaving(false);
+      setRatingSavedLabel(null);
+      pendingDifficultyRef.current = null;
     },
     [attempts, playerName],
   );
@@ -214,6 +270,10 @@ export function PlayerPortal() {
     setGameState(null);
     setLastBurst(null);
     setLastRecordedSummary(null);
+    setSelectedDifficulty(null);
+    setRatingSaving(false);
+    setRatingSavedLabel(null);
+    pendingDifficultyRef.current = null;
   }, [attemptNumber, gameState, persistAttempt]);
 
   const commitAction = useCallback(
@@ -712,6 +772,47 @@ export function PlayerPortal() {
                 </div>
               </div>
             </div>
+
+            {/* Optional Difficulty Rating for Custom Levels */}
+            {!activeEntry.isSample && (
+              <div className="space-y-2 rounded-2xl border border-studio-border bg-studio-bg/75 p-3 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-200">
+                    Đánh giá độ khó màn này
+                  </span>
+                  <span className="text-[10px] text-slate-400">Tùy chọn</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {DIFFICULTY_RATINGS.map((diff) => {
+                    const meta = DIFFICULTY_META[diff];
+                    const isSelected = selectedDifficulty === diff;
+                    return (
+                      <button
+                        key={diff}
+                        type="button"
+                        onClick={() => void handleSelectDifficulty(diff)}
+                        className={`flex h-9 items-center justify-center rounded-xl border text-xs font-bold transition active:scale-95 ${
+                          isSelected
+                            ? meta.activeClass
+                            : 'border-studio-border bg-studio-elevated text-slate-200 hover:border-slate-500'
+                        }`}
+                      >
+                        {meta.labelVi}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {ratingSaving ? (
+                  <p className="text-[11px] text-sky-300">Đang lưu đánh giá...</p>
+                ) : ratingSavedLabel ? (
+                  <p className="text-[11px] font-semibold text-emerald-300">
+                    ✓ Đã ghi nhận độ khó: {ratingSavedLabel}
+                  </p>
+                ) : null}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2.5">
               {gameState.status === 'won' && nextEntry && (

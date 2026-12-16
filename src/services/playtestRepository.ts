@@ -1,16 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   getSampleLevels,
+  isDifficultyRating,
   loadSavedLevels,
   parseLevelJson,
   sumBoosters,
   type LevelDefinition,
+  type LevelDifficultyRatingRecord,
+  type NewDifficultyRatingInput,
   type NewPlayAttemptInput,
   type PlayAttemptRecord,
 } from '../engine';
 
 export const VISIBILITY_STORAGE_KEY = 'carmatch_demo_level_visibility_v1';
 export const ATTEMPTS_STORAGE_KEY = 'carmatch_demo_play_attempts_v1';
+export const RATINGS_STORAGE_KEY = 'carmatch_demo_level_ratings_v1';
 export const PLAYER_NAME_STORAGE_KEY = 'carmatch_demo_player_name_v1';
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
@@ -66,6 +70,25 @@ export function loadLocalAttempts(): PlayAttemptRecord[] {
 export function saveLocalAttempts(attempts: PlayAttemptRecord[]): void {
   try {
     window.localStorage.setItem(ATTEMPTS_STORAGE_KEY, JSON.stringify(attempts));
+  } catch {
+    // ignore quota issues
+  }
+}
+
+export function loadLocalRatings(): LevelDifficultyRatingRecord[] {
+  try {
+    const raw = window.localStorage.getItem(RATINGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LevelDifficultyRatingRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalRatings(ratings: LevelDifficultyRatingRecord[]): void {
+  try {
+    window.localStorage.setItem(RATINGS_STORAGE_KEY, JSON.stringify(ratings));
   } catch {
     // ignore quota issues
   }
@@ -337,6 +360,116 @@ export async function fetchPlayAttempts(): Promise<{
 
   return {
     attempts: loadLocalAttempts(),
+    source: 'local',
+  };
+}
+
+function mapSupabaseRatingRow(row: Record<string, unknown>): LevelDifficultyRatingRecord | null {
+  if (!isDifficultyRating(row.difficulty)) return null;
+  const createdAt = String(row.created_at ?? new Date().toISOString());
+  return {
+    id: String(row.id),
+    attemptId: String(row.attempt_id ?? ''),
+    playerName: String(row.player_name ?? 'Ẩn danh'),
+    levelId: String(row.level_id ?? ''),
+    levelName: String(row.level_name ?? 'Màn chưa rõ'),
+    difficulty: row.difficulty,
+    createdAt,
+    updatedAt: String(row.updated_at ?? createdAt),
+  };
+}
+
+/**
+ * Saves or updates a player's difficulty rating for a custom level attempt.
+ * Uses `attempt_id` as the unique key so changing selection on the result modal
+ * cleanly updates the same rating instead of creating duplicates.
+ */
+export async function saveDifficultyRating(
+  input: NewDifficultyRatingInput,
+): Promise<{ record: LevelDifficultyRatingRecord; syncedToCloud: boolean; error?: string }> {
+  const now = new Date().toISOString();
+  const localList = loadLocalRatings();
+  const existingIdx = localList.findIndex((r) => r.attemptId === input.attemptId);
+  const localRecord: LevelDifficultyRatingRecord = {
+    id:
+      existingIdx >= 0
+        ? localList[existingIdx].id
+        : `rat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    attemptId: input.attemptId,
+    playerName: input.playerName,
+    levelId: input.levelId,
+    levelName: input.levelName,
+    difficulty: input.difficulty,
+    createdAt: existingIdx >= 0 ? localList[existingIdx].createdAt : now,
+    updatedAt: now,
+  };
+
+  const nextLocal =
+    existingIdx >= 0
+      ? localList.map((r, i) => (i === existingIdx ? localRecord : r))
+      : [localRecord, ...localList].slice(0, 1000);
+  saveLocalRatings(nextLocal);
+
+  const client = getSupabase();
+  if (!client) {
+    return { record: localRecord, syncedToCloud: false };
+  }
+
+  const { data, error } = await client
+    .from('car_match_level_ratings')
+    .upsert(
+      {
+        attempt_id: input.attemptId,
+        player_name: input.playerName,
+        level_id: input.levelId,
+        level_name: input.levelName,
+        difficulty: input.difficulty,
+        updated_at: now,
+      },
+      { onConflict: 'attempt_id' },
+    )
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    return { record: localRecord, syncedToCloud: false, error: error?.message };
+  }
+
+  const mapped = mapSupabaseRatingRow(data as Record<string, unknown>);
+  return {
+    record: mapped ?? localRecord,
+    syncedToCloud: true,
+  };
+}
+
+export async function fetchDifficultyRatings(): Promise<{
+  ratings: LevelDifficultyRatingRecord[];
+  source: 'cloud' | 'local';
+  error?: string;
+}> {
+  const client = getSupabase();
+  if (client) {
+    const { data, error } = await client
+      .from('car_match_level_ratings')
+      .select('*')
+      .order('updated_at', { ascending: false })
+      .limit(1000);
+
+    if (!error && Array.isArray(data)) {
+      const mapped = data
+        .map((r) => mapSupabaseRatingRow(r as Record<string, unknown>))
+        .filter((r): r is LevelDifficultyRatingRecord => r !== null);
+      return { ratings: mapped, source: 'cloud' };
+    }
+    return {
+      ratings: loadLocalRatings(),
+      source: 'local',
+      error: error?.message,
+    };
+  }
+
+  return {
+    ratings: loadLocalRatings(),
     source: 'local',
   };
 }
