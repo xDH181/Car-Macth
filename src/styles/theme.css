@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Studio Shell */
+  --bg-studio: #161b2e;
+  --bg-panel: #1e2540;
+  --bg-panel-elevated: #273052;
+  --border-subtle: #36416b;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --accent-primary: #38bdf8;
+  --accent-play: #22c55e;
+  --accent-warn: #f59e0b;
+  --accent-danger: #ef4444;
+
+  /* Playfield Stage (inferred from Example Maps) */
+  --stage-sidewalk: #968db8;
+  --stage-curb: #d7b49e;
+  --stage-asphalt: #4a4e6e;
+  --stage-cell-empty: #3b405e;
+  --dock-bg: #2c3250;
+  --dock-divider: #f1e4d1;
+  --booster-blue-top: #38a3ff;
+  --booster-blue-bottom: #1b6ce5;
+  --badge-pink: #e11d6c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-studio);
+  color: var(--text-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.checkerboard-preview {
+  background-image:
+    linear-gradient(45deg, #2d3556 25%, transparent 25%),
+    linear-gradient(-45deg, #2d3556 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2d3556 75%),
+    linear-gradient(-45deg, transparent 75%, #2d3556 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-color: #202742;
+}

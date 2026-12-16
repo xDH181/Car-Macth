@@ -1,0 +1,12 @@
+{
+  "inherits": [
+    {
+      "path": "../../.agents/skills.json"
+    }
+  ],
+  "entries": [
+    {
+      "path": "../../shared/skills"
+    }
+  ]
+}
