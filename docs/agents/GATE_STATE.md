@@ -1,4 +1,4 @@
-﻿# GATE STATE
+# GATE STATE
 
 Current Gate: Gate 7 - Analytics Dashboard & Phase 2 E2E (Cloud Provisioned)
 Status: PASSED
