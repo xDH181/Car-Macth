@@ -8,6 +8,7 @@ import {
   FilePlus2,
   FolderKanban,
   Save,
+  Star,
   Trash2,
   Upload,
   X,
@@ -20,7 +21,9 @@ interface LevelManagerModalProps {
   sampleLevels: LevelDefinition[];
   savedLevels: LevelDefinition[];
   isLevelPublished: (levelId: string) => boolean;
+  isLevelOfficial: (levelId: string) => boolean;
   onTogglePublished: (level: LevelDefinition) => void;
+  onToggleOfficial: (level: LevelDefinition) => void;
   exportJsonText: () => string;
   onImportJson: (raw: string) => { ok: boolean; error?: string };
   onSelectLevel: (level: LevelDefinition, message?: string) => void;
@@ -36,7 +39,9 @@ export function LevelManagerModal({
   sampleLevels,
   savedLevels,
   isLevelPublished,
+  isLevelOfficial,
   onTogglePublished,
+  onToggleOfficial,
   exportJsonText,
   onImportJson,
   onSelectLevel,
@@ -202,12 +207,12 @@ export function LevelManagerModal({
 
               {/* Saved Custom Levels */}
               <div>
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-sky-300">
                     Màn của bạn ({savedLevels.length})
                   </h3>
                   <span className="text-[11px] text-slate-400">
-                    Bấm Hiện/Ẩn để mở cho người chơi
+                    Hiện/Ẩn: /#/play · ★ Official: /#/official
                   </span>
                 </div>
 
@@ -221,10 +226,11 @@ export function LevelManagerModal({
                       const rep = safeSummary(lvl);
                       const active = lvl.id === currentLevelId;
                       const pub = isLevelPublished(lvl.id);
+                      const off = isLevelOfficial(lvl.id);
                       return (
                         <div
                           key={lvl.id}
-                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 sm:flex-nowrap ${
                             active
                               ? 'border-sky-400 bg-sky-500/15'
                               : 'border-studio-border bg-studio-elevated'
@@ -238,8 +244,15 @@ export function LevelManagerModal({
                             }}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <div className="truncate font-display text-sm font-bold text-white">
-                              {lvl.name}
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-display text-sm font-bold text-white">
+                                {lvl.name}
+                              </span>
+                              {off && (
+                                <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                                  Official
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-300 tabular-nums">
                               {lvl.rows}×{lvl.cols} · {rep.totalCars} xe ·{' '}
@@ -249,33 +262,53 @@ export function LevelManagerModal({
                             </div>
                           </button>
 
-                          <button
-                            type="button"
-                            title={
-                              pub
-                                ? 'Đang HIỆN với người chơi — bấm để ẩn'
-                                : 'Đang ẨN với người chơi — bấm để hiện'
-                            }
-                            onClick={() => onTogglePublished(lvl)}
-                            className={`flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${
-                              pub
-                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                                : 'border-studio-border bg-studio-bg text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                            <span>{pub ? 'Hiện' : 'Ẩn'}</span>
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              title={
+                                off
+                                  ? 'Đang gắn nhãn Official (hiện tại /#/official) — bấm để gỡ'
+                                  : 'Đánh dấu màn Official để hiển thị trên trang /#/official'
+                              }
+                              onClick={() => onToggleOfficial(lvl)}
+                              className={`flex h-9 items-center gap-1 rounded-lg border px-2 text-xs font-bold transition ${
+                                off
+                                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                                  : 'border-studio-border bg-studio-bg text-slate-400 hover:text-amber-200'
+                              }`}
+                            >
+                              <Star className={`h-3.5 w-3.5 ${off ? 'fill-amber-300 text-amber-300' : ''}`} />
+                              <span>Official</span>
+                            </button>
 
-                          <button
-                            type="button"
-                            title="Xóa màn chơi này"
-                            aria-label={`Xóa ${lvl.name}`}
-                            onClick={() => onDeleteSaved(lvl.id)}
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                            <button
+                              type="button"
+                              title={
+                                pub
+                                  ? 'Đang HIỆN với người chơi — bấm để ẩn'
+                                  : 'Đang ẨN với người chơi — bấm để hiện'
+                              }
+                              onClick={() => onTogglePublished(lvl)}
+                              className={`flex h-9 items-center gap-1 rounded-lg border px-2 text-xs font-bold transition ${
+                                pub
+                                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                                  : 'border-studio-border bg-studio-bg text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                              <span>{pub ? 'Hiện' : 'Ẩn'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              title="Xóa màn chơi này"
+                              aria-label={`Xóa ${lvl.name}`}
+                              onClick={() => onDeleteSaved(lvl.id)}
+                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -293,6 +326,7 @@ export function LevelManagerModal({
                     const rep = safeSummary(lvl);
                     const active = lvl.id === currentLevelId;
                     const pub = isLevelPublished(lvl.id);
+                    const off = isLevelOfficial(lvl.id);
                     return (
                       <div
                         key={lvl.id}
@@ -317,23 +351,41 @@ export function LevelManagerModal({
                             {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          title={
-                            pub
-                              ? 'Đang HIỆN với người chơi — bấm để ẩn'
-                              : 'Đang ẨN với người chơi — bấm để hiện'
-                          }
-                          onClick={() => onTogglePublished(lvl)}
-                          className={`flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
-                            pub
-                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                              : 'border-studio-border bg-studio-bg text-slate-400'
-                          }`}
-                        >
-                          {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                          <span>{pub ? 'Hiện' : 'Ẩn'}</span>
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title={
+                              off
+                                ? 'Đang gắn nhãn Official — bấm để gỡ'
+                                : 'Gắn nhãn Official cho màn mẫu này'
+                            }
+                            onClick={() => onToggleOfficial(lvl)}
+                            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition ${
+                              off
+                                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                                : 'border-studio-border bg-studio-bg text-slate-400 hover:text-amber-200'
+                            }`}
+                          >
+                            <Star className={`h-3.5 w-3.5 ${off ? 'fill-amber-300 text-amber-300' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            title={
+                              pub
+                                ? 'Đang HIỆN với người chơi — bấm để ẩn'
+                                : 'Đang ẨN với người chơi — bấm để hiện'
+                            }
+                            onClick={() => onTogglePublished(lvl)}
+                            className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold transition ${
+                              pub
+                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                : 'border-studio-border bg-studio-bg text-slate-400'
+                            }`}
+                          >
+                            {pub ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            <span>{pub ? 'Hiện' : 'Ẩn'}</span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

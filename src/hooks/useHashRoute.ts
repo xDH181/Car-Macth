@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type AppRoute = 'editor' | 'play' | 'dashboard';
+export type AppRoute = 'editor' | 'play' | 'official' | 'dashboard';
 
 export function parseHashRoute(hash: string): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '').split('?')[0].toLowerCase().trim();
   if (cleaned === 'play') return 'play';
+  if (cleaned === 'official') return 'official';
   if (cleaned === 'dashboard') return 'dashboard';
   return 'editor';
 }

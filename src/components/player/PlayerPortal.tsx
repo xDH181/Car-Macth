@@ -13,6 +13,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Star,
   Trophy,
   UserRound,
   XOctagon,
@@ -66,7 +67,8 @@ import type { EventBurst } from '../../state/usePlaytestController';
 import { PlaytestBoard } from '../playtest/PlaytestBoard';
 import { PlaytestDock } from '../playtest/PlaytestDock';
 
-export function PlayerPortal() {
+export function PlayerPortal({ mode = 'play' }: { mode?: 'play' | 'official' }) {
+  const isOfficialPortal = mode === 'official';
   const [playerName, setPlayerName] = useState<string>(() => loadRememberedPlayerName());
   const [nameInput, setNameInput] = useState<string>(() => loadRememberedPlayerName());
   const [nameConfirmed, setNameConfirmed] = useState<boolean>(false);
@@ -118,16 +120,19 @@ export function PlayerPortal() {
   const refreshData = useCallback(async () => {
     setLoading(true);
     const [catalogRes, attemptsRes] = await Promise.all([
-      fetchLevelsCatalog(true),
+      fetchLevelsCatalog(isOfficialPortal ? 'official' : 'published'),
       fetchPlayAttempts(),
     ]);
     setEntries(catalogRes.entries);
     setAttempts(attemptsRes.attempts);
     setDataSource(catalogRes.source === 'cloud' && attemptsRes.source === 'cloud' ? 'cloud' : 'local');
     setLoading(false);
-  }, []);
+  }, [isOfficialPortal]);
 
   useEffect(() => {
+    setSelectedCategory(null);
+    setActiveEntry(null);
+    setGameState(null);
     void refreshData();
   }, [refreshData]);
 
@@ -405,11 +410,19 @@ export function PlayerPortal() {
             </div>
 
             <div>
+              {isOfficialPortal && (
+                <div className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                  <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                  <span>OFFICIAL LEVELS</span>
+                </div>
+              )}
               <h1 className="font-display text-2xl font-extrabold text-white">
-                CarMatch Playtest
+                {isOfficialPortal ? 'CarMatch Official' : 'CarMatch Playtest'}
               </h1>
               <p className="mt-1 text-xs text-slate-300 sm:text-sm">
-                Nhập tên để chọn màn và lưu lại thành tích của bạn.
+                {isOfficialPortal
+                  ? 'Nhập tên để trải nghiệm bộ màn chơi Official được tuyển chọn.'
+                  : 'Nhập tên để chọn màn và lưu lại thành tích của bạn.'}
               </p>
             </div>
           </div>
@@ -553,9 +566,17 @@ export function PlayerPortal() {
         >
           <div className="space-y-1.5">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="font-display text-base font-bold leading-snug text-white">
-                {lvl.name}
-              </h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <h2 className="font-display text-base font-bold leading-snug text-white">
+                  {lvl.name}
+                </h2>
+                {entry.isOfficial && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                    <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                    <span>Official</span>
+                  </span>
+                )}
+              </div>
               {stats.wins > 0 ? (
                 <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
                   <CheckCircle2 className="h-3 w-3" />
@@ -637,11 +658,21 @@ export function PlayerPortal() {
               )}
 
               <div className="min-w-0">
-                <h1 className="truncate font-display text-sm font-bold text-white sm:text-base">
-                  {selectedCategory
-                    ? LEVEL_CATEGORY_META[selectedCategory].label
-                    : 'Chọn chế độ chơi'}
-                </h1>
+                <div className="flex items-center gap-1.5">
+                  <h1 className="truncate font-display text-sm font-bold text-white sm:text-base">
+                    {selectedCategory
+                      ? LEVEL_CATEGORY_META[selectedCategory].label
+                      : isOfficialPortal
+                        ? 'CarMatch Official'
+                        : 'Chọn chế độ chơi'}
+                  </h1>
+                  {isOfficialPortal && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                      <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                      <span>Official</span>
+                    </span>
+                  )}
+                </div>
                 <p className="truncate text-[11px] text-slate-300 tabular-nums">
                   <strong className="text-sky-300">{playerName}</strong> · Đã qua{' '}
                   <strong className="text-emerald-300">
@@ -671,89 +702,114 @@ export function PlayerPortal() {
             <div className="rounded-2xl border border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
               Đang tải danh sách màn chơi...
             </div>
+          ) : entries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
+              {isOfficialPortal
+                ? 'Chưa có màn chơi nào được gắn nhãn Official. Hãy mở Editor → Màn chơi & JSON và bật ★ Official cho các màn bạn muốn hiển thị tại đây.'
+                : 'Hiện chưa có màn chơi nào được bật hiển thị.'}
+            </div>
           ) : !selectedCategory ? (
             /* SCREEN 2A: 3 BIG CATEGORY WIDGETS (Tutorial / Player Design / AI Design) */
-            <div className="space-y-3 sm:space-y-5">
-              <div className="text-center sm:text-left">
-                <h2 className="font-display text-lg font-extrabold text-white sm:text-2xl">
-                  Chọn bộ màn chơi bạn muốn thử
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">
-                  Chọn 1 trong 3 chế độ bên dưới để xem danh sách màn tương ứng.
-                </p>
-              </div>
+            (() => {
+              const visibleCategoryCards = isOfficialPortal
+                ? categoryCards.filter((c) => entriesByCategory[c.id].length > 0)
+                : categoryCards;
+              const gridColsClass =
+                visibleCategoryCards.length === 1
+                  ? 'grid-cols-1 max-w-md mx-auto'
+                  : visibleCategoryCards.length === 2
+                    ? 'grid-cols-1 lg:grid-cols-2'
+                    : 'grid-cols-1 lg:grid-cols-3';
+              return (
+                <div className="space-y-3 sm:space-y-5">
+                  <div className="text-center sm:text-left">
+                    <h2 className="font-display text-lg font-extrabold text-white sm:text-2xl">
+                      {isOfficialPortal
+                        ? 'Bộ màn chơi Official tuyển chọn'
+                        : 'Chọn bộ màn chơi bạn muốn thử'}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">
+                      {isOfficialPortal
+                        ? 'Chỉ hiển thị các màn chơi đã được đánh dấu Official.'
+                        : 'Chọn 1 trong 3 chế độ bên dưới để xem danh sách màn tương ứng.'}
+                    </p>
+                  </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3">
-                {categoryCards.map(
-                  ({ id, title, subtitle, Icon, cardClass, iconWrapClass, barClass, ctaLabel }) => {
-                    const list = entriesByCategory[id];
-                    const cleared = list.filter(
-                      (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
-                    ).length;
-                    const pct = list.length > 0 ? Math.round((cleared / list.length) * 100) : 0;
+                  <div className={`grid gap-3 sm:gap-4 ${gridColsClass}`}>
+                    {visibleCategoryCards.map(
+                      ({ id, title, subtitle, Icon, cardClass, iconWrapClass, barClass, ctaLabel }) => {
+                        const list = entriesByCategory[id];
+                        const cleared = list.filter(
+                          (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
+                        ).length;
+                        const pct = list.length > 0 ? Math.round((cleared / list.length) * 100) : 0;
 
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setSelectedCategory(id)}
-                        className={`group flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left shadow-xl transition hover:-translate-y-1 active:scale-[0.99] sm:gap-5 sm:rounded-3xl sm:p-6 ${cardClass}`}
-                      >
-                        <div className="space-y-2.5 sm:space-y-4">
-                          <div className="flex items-center justify-between gap-3">
-                            <div
-                              className={`flex h-10 w-10 items-center justify-center rounded-xl sm:h-12 sm:w-12 sm:rounded-2xl ${iconWrapClass}`}
-                            >
-                              <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setSelectedCategory(id)}
+                            className={`group flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left shadow-xl transition hover:-translate-y-1 active:scale-[0.99] sm:gap-5 sm:rounded-3xl sm:p-6 ${cardClass}`}
+                          >
+                            <div className="space-y-2.5 sm:space-y-4">
+                              <div className="flex items-center justify-between gap-3">
+                                <div
+                                  className={`flex h-10 w-10 items-center justify-center rounded-xl sm:h-12 sm:w-12 sm:rounded-2xl ${iconWrapClass}`}
+                                >
+                                  <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                                </div>
+                                <span className="rounded-full border border-white/15 bg-studio-bg/80 px-2.5 py-0.5 text-xs font-bold text-white tabular-nums sm:px-3 sm:py-1">
+                                  {list.length} màn
+                                </span>
+                              </div>
+
+                              <div>
+                                <h3 className="font-display text-xl font-extrabold text-white sm:text-2xl">
+                                  {title}
+                                </h3>
+                                <p className="mt-1 text-xs leading-snug text-slate-300 sm:mt-1.5 sm:text-sm sm:leading-relaxed">
+                                  {subtitle}
+                                </p>
+                              </div>
                             </div>
-                            <span className="rounded-full border border-white/15 bg-studio-bg/80 px-2.5 py-0.5 text-xs font-bold text-white tabular-nums sm:px-3 sm:py-1">
-                              {list.length} màn
-                            </span>
-                          </div>
 
-                          <div>
-                            <h3 className="font-display text-xl font-extrabold text-white sm:text-2xl">
-                              {title}
-                            </h3>
-                            <p className="mt-1 text-xs leading-snug text-slate-300 sm:mt-1.5 sm:text-sm sm:leading-relaxed">
-                              {subtitle}
-                            </p>
-                          </div>
-                        </div>
+                            <div className="space-y-2.5 sm:space-y-3">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 tabular-nums">
+                                  <span>Tiến độ</span>
+                                  <span>
+                                    {cleared}/{list.length} đã qua ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-bg sm:h-2">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
 
-                        <div className="space-y-2.5 sm:space-y-3">
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 tabular-nums">
-                              <span>Tiến độ</span>
-                              <span>
-                                {cleared}/{list.length} đã qua ({pct}%)
-                              </span>
+                              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-studio-bg/60 px-3 py-2 text-xs font-bold text-white transition group-hover:border-white/25 group-hover:bg-studio-bg/90 sm:px-3.5 sm:py-2.5">
+                                <span>{ctaLabel}</span>
+                                <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                              </div>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-bg sm:h-2">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${barClass}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-studio-bg/60 px-3 py-2 text-xs font-bold text-white transition group-hover:border-white/25 group-hover:bg-studio-bg/90 sm:px-3.5 sm:py-2.5">
-                            <span>{ctaLabel}</span>
-                            <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  },
-                )}
-              </div>
-            </div>
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                </div>
+              );
+            })()
           ) : (
             /* SCREEN 2B: LEVELS INSIDE SELECTED CATEGORY ONLY */
             <div className="space-y-5">
               {/* Quick Category Switcher Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {LEVEL_CATEGORIES.map((cat) => {
+                {LEVEL_CATEGORIES.filter(
+                  (cat) => !isOfficialPortal || entriesByCategory[cat].length > 0,
+                ).map((cat) => {
                   const meta = LEVEL_CATEGORY_META[cat];
                   const isActive = selectedCategory === cat;
                   return (

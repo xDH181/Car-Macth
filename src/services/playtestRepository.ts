@@ -13,6 +13,7 @@ import {
 } from '../engine';
 
 export const VISIBILITY_STORAGE_KEY = 'carmatch_demo_level_visibility_v1';
+export const OFFICIAL_STORAGE_KEY = 'carmatch_demo_level_official_v1';
 export const ATTEMPTS_STORAGE_KEY = 'carmatch_demo_play_attempts_v1';
 export const RATINGS_STORAGE_KEY = 'carmatch_demo_level_ratings_v1';
 export const PLAYER_NAME_STORAGE_KEY = 'carmatch_demo_player_name_v1';
@@ -36,6 +37,7 @@ function getSupabase(): SupabaseClient | null {
 }
 
 export type LevelVisibilityMap = Record<string, boolean>;
+export type LevelOfficialMap = Record<string, boolean>;
 
 export function loadLocalVisibilityMap(): LevelVisibilityMap {
   try {
@@ -51,6 +53,25 @@ export function loadLocalVisibilityMap(): LevelVisibilityMap {
 export function saveLocalVisibilityMap(map: LevelVisibilityMap): void {
   try {
     window.localStorage.setItem(VISIBILITY_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota issues
+  }
+}
+
+export function loadLocalOfficialMap(): LevelOfficialMap {
+  try {
+    const raw = window.localStorage.getItem(OFFICIAL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as LevelOfficialMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalOfficialMap(map: LevelOfficialMap): void {
+  try {
+    window.localStorage.setItem(OFFICIAL_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // ignore quota issues
   }
@@ -111,16 +132,22 @@ export function saveRememberedPlayerName(name: string): void {
 }
 
 /**
- * Syncs a saved/sample level and its visibility flag (`isPublished`) to Supabase
- * when Cloud Sync is configured, and updates local visibility map.
+ * Syncs a saved/sample level along with its visibility (`isPublished`) and `isOfficial`
+ * flags to Supabase when Cloud Sync is configured, and updates local caches.
  */
 export async function syncLevelAndVisibility(
   level: LevelDefinition,
   isPublished: boolean,
+  isOfficial?: boolean,
 ): Promise<{ syncedToCloud: boolean; error?: string }> {
   const vis = loadLocalVisibilityMap();
   vis[level.id] = isPublished;
   saveLocalVisibilityMap(vis);
+
+  const offMap = loadLocalOfficialMap();
+  const resolvedOfficial = isOfficial !== undefined ? isOfficial : Boolean(offMap[level.id]);
+  offMap[level.id] = resolvedOfficial;
+  saveLocalOfficialMap(offMap);
 
   const client = getSupabase();
   if (!client) return { syncedToCloud: false };
@@ -130,6 +157,7 @@ export async function syncLevelAndVisibility(
       id: level.id,
       name: level.name,
       is_published: isPublished,
+      is_official: resolvedOfficial,
       is_sample: level.id.startsWith('sample-'),
       definition: level,
       updated_at: new Date().toISOString(),
@@ -150,6 +178,10 @@ export async function deleteCloudLevel(
   delete vis[levelId];
   saveLocalVisibilityMap(vis);
 
+  const offMap = loadLocalOfficialMap();
+  delete offMap[levelId];
+  saveLocalOfficialMap(offMap);
+
   const client = getSupabase();
   if (!client) return { deletedFromCloud: false };
   const { error } = await client.from('car_match_levels').delete().eq('id', levelId);
@@ -163,35 +195,53 @@ export interface PlayableLevelEntry {
   level: LevelDefinition;
   isSample: boolean;
   isPublished: boolean;
+  isOfficial: boolean;
+}
+
+export type CatalogFilterMode = 'all' | 'published' | 'official';
+
+function applyCatalogFilter(
+  entries: PlayableLevelEntry[],
+  mode: CatalogFilterMode,
+): PlayableLevelEntry[] {
+  if (mode === 'published') return entries.filter((e) => e.isPublished);
+  if (mode === 'official') return entries.filter((e) => e.isOfficial);
+  return entries;
 }
 
 /**
- * Loads the complete list of levels + their visibility flags (merging Cloud Supabase
- * rows with built-in samples & local saved levels).
- * When `onlyPublished` is true (used on `/#/play`), hidden levels are excluded.
+ * Loads the complete list of levels + their visibility & official flags (merging Cloud
+ * Supabase rows with built-in samples & local saved levels).
+ * Accepts boolean (`true` = `'published'`, `false` = `'all'`) or explicit `'all' | 'published' | 'official'`.
  */
 export async function fetchLevelsCatalog(
-  onlyPublished: boolean,
+  filter: boolean | CatalogFilterMode = 'all',
 ): Promise<{ entries: PlayableLevelEntry[]; source: 'cloud' | 'local'; error?: string }> {
+  const mode: CatalogFilterMode =
+    typeof filter === 'boolean' ? (filter ? 'published' : 'all') : filter;
   const samples = getSampleLevels();
   const localVis = loadLocalVisibilityMap();
+  const localOff = loadLocalOfficialMap();
   const client = getSupabase();
 
   if (client) {
     const { data, error } = await client
       .from('car_match_levels')
-      .select('id, is_published, is_sample, definition, updated_at')
+      .select('id, is_published, is_official, is_sample, definition, updated_at')
       .order('updated_at', { ascending: false });
 
     if (!error && Array.isArray(data)) {
       const cloudVis: LevelVisibilityMap = {};
+      const cloudOff: LevelOfficialMap = {};
       const customEntries: PlayableLevelEntry[] = [];
       const seenIds = new Set<string>();
 
       for (const row of data) {
         const id = String(row.id);
         const pub = row.is_published !== false;
+        const off = row.is_official === true;
         cloudVis[id] = pub;
+        cloudOff[id] = off;
 
         if (!id.startsWith('sample-')) {
           const parsed = parseLevelJson(JSON.stringify(row.definition));
@@ -201,19 +251,21 @@ export async function fetchLevelsCatalog(
               level: parsed.level,
               isSample: false,
               isPublished: pub,
+              isOfficial: off,
             });
           }
         }
       }
 
-      // Merge local saved levels that haven't been synced yet (only in Editor view)
-      if (!onlyPublished) {
+      // Merge local saved levels that haven't been synced yet (only in Editor `'all'` view)
+      if (mode === 'all') {
         for (const localLvl of loadSavedLevels()) {
           if (!seenIds.has(localLvl.id)) {
             customEntries.push({
               level: localLvl,
               isSample: false,
               isPublished: localVis[localLvl.id] !== false,
+              isOfficial: Boolean(localOff[localLvl.id]),
             });
           }
         }
@@ -223,22 +275,23 @@ export async function fetchLevelsCatalog(
         level: lvl,
         isSample: true,
         isPublished: cloudVis[lvl.id] !== undefined ? cloudVis[lvl.id] : localVis[lvl.id] !== false,
+        isOfficial: cloudOff[lvl.id] !== undefined ? cloudOff[lvl.id] : Boolean(localOff[lvl.id]),
       }));
 
       const merged = [...customEntries, ...sampleEntries];
       return {
-        entries: onlyPublished ? merged.filter((e) => e.isPublished) : merged,
+        entries: applyCatalogFilter(merged, mode),
         source: 'cloud',
       };
     }
 
     // Cloud failed -> graceful fallback to local
-    const fallback = buildLocalCatalog(samples, localVis, onlyPublished);
+    const fallback = buildLocalCatalog(samples, localVis, localOff, mode);
     return { entries: fallback, source: 'local', error: error?.message };
   }
 
   return {
-    entries: buildLocalCatalog(samples, localVis, onlyPublished),
+    entries: buildLocalCatalog(samples, localVis, localOff, mode),
     source: 'local',
   };
 }
@@ -246,21 +299,23 @@ export async function fetchLevelsCatalog(
 function buildLocalCatalog(
   samples: LevelDefinition[],
   vis: LevelVisibilityMap,
-  onlyPublished: boolean,
+  off: LevelOfficialMap,
+  mode: CatalogFilterMode,
 ): PlayableLevelEntry[] {
   const saved = loadSavedLevels();
   const customEntries: PlayableLevelEntry[] = saved.map((lvl) => ({
     level: lvl,
     isSample: false,
     isPublished: vis[lvl.id] !== false,
+    isOfficial: Boolean(off[lvl.id]),
   }));
   const sampleEntries: PlayableLevelEntry[] = samples.map((lvl) => ({
     level: lvl,
     isSample: true,
     isPublished: vis[lvl.id] !== false,
+    isOfficial: Boolean(off[lvl.id]),
   }));
-  const all = [...customEntries, ...sampleEntries];
-  return onlyPublished ? all.filter((e) => e.isPublished) : all;
+  return applyCatalogFilter([...customEntries, ...sampleEntries], mode);
 }
 
 /**

@@ -34,9 +34,12 @@ import {
   deleteCloudLevel,
   fetchLevelsCatalog,
   isCloudSyncEnabled,
+  loadLocalOfficialMap,
   loadLocalVisibilityMap,
+  saveLocalOfficialMap,
   saveLocalVisibilityMap,
   syncLevelAndVisibility,
+  type LevelOfficialMap,
   type LevelVisibilityMap,
 } from '../services/playtestRepository';
 
@@ -89,6 +92,7 @@ export function useStudioStore(isPlaying = false) {
   const [visibilityMap, setVisibilityMap] = useState<LevelVisibilityMap>(() =>
     loadLocalVisibilityMap(),
   );
+  const [officialMap, setOfficialMap] = useState<LevelOfficialMap>(() => loadLocalOfficialMap());
   const cloudEnabled = isCloudSyncEnabled();
   const [level, setLevel] = useState<LevelDefinition>(() => {
     const restored = loadLastActiveLevel();
@@ -113,12 +117,16 @@ export function useStudioStore(isPlaying = false) {
         .filter((e) => !e.isSample)
         .map((e) => e.level);
       const nextVis: LevelVisibilityMap = {};
+      const nextOff: LevelOfficialMap = {};
       for (const e of res.entries) {
         nextVis[e.level.id] = e.isPublished;
+        nextOff[e.level.id] = e.isOfficial;
       }
       setSavedLevels(cloudCustomLevels);
       setVisibilityMap(nextVis);
+      setOfficialMap(nextOff);
       saveLocalVisibilityMap(nextVis);
+      saveLocalOfficialMap(nextOff);
     });
     return () => {
       cancelled = true;
@@ -423,11 +431,17 @@ export function useStudioStore(isPlaying = false) {
     [visibilityMap],
   );
 
+  const isLevelOfficial = useCallback(
+    (levelId: string) => Boolean(officialMap[levelId]),
+    [officialMap],
+  );
+
   const toggleLevelPublished = useCallback(
     (target: LevelDefinition) => {
       const nextPub = visibilityMap[target.id] === false;
+      const isOff = Boolean(officialMap[target.id]);
       setVisibilityMap((prev) => ({ ...prev, [target.id]: nextPub }));
-      void syncLevelAndVisibility(target, nextPub).then((res) => {
+      void syncLevelAndVisibility(target, nextPub, isOff).then((res) => {
         if (res.error) {
           showToast(`Đã cập nhật local (lỗi sync Cloud: ${res.error})`, 'warn');
         }
@@ -439,7 +453,27 @@ export function useStudioStore(isPlaying = false) {
         'info',
       );
     },
-    [showToast, visibilityMap],
+    [officialMap, showToast, visibilityMap],
+  );
+
+  const toggleLevelOfficial = useCallback(
+    (target: LevelDefinition) => {
+      const nextOff = !Boolean(officialMap[target.id]);
+      const isPub = visibilityMap[target.id] !== false;
+      setOfficialMap((prev) => ({ ...prev, [target.id]: nextOff }));
+      void syncLevelAndVisibility(target, isPub, nextOff).then((res) => {
+        if (res.error) {
+          showToast(`Đã cập nhật local (lỗi sync Cloud: ${res.error})`, 'warn');
+        }
+      });
+      showToast(
+        nextOff
+          ? `Đã gắn nhãn OFFICIAL cho "${target.name}" (hiện tại /#/official)`
+          : `Đã gỡ nhãn Official khỏi "${target.name}"`,
+        'info',
+      );
+    },
+    [officialMap, showToast, visibilityMap],
   );
 
   const saveCurrentLevel = useCallback(() => {
@@ -454,10 +488,11 @@ export function useStudioStore(isPlaying = false) {
     }
     saveLevelToStorage(toSave);
     const pub = visibilityMap[toSave.id] !== false;
+    const off = Boolean(officialMap[toSave.id]);
     setLevel(toSave);
     setSavedLevels((prev) => [toSave, ...prev.filter((l) => l.id !== toSave.id)]);
     setHasUnsavedChanges(false);
-    void syncLevelAndVisibility(toSave, pub).then((res) => {
+    void syncLevelAndVisibility(toSave, pub, off).then((res) => {
       if (res.syncedToCloud) {
         showToast(`Đã lưu & đồng bộ "${toSave.name}" lên Supabase Cloud!`, 'success');
       } else if (res.error) {
@@ -465,7 +500,7 @@ export function useStudioStore(isPlaying = false) {
       }
     });
     showToast(`Đã lưu "${toSave.name}"!`, 'success');
-  }, [level, savedLevels.length, showToast, visibilityMap]);
+  }, [level, officialMap, savedLevels.length, showToast, visibilityMap]);
 
   const saveAsNewLevel = useCallback(
     (customName?: string) => {
@@ -504,6 +539,11 @@ export function useStudioStore(isPlaying = false) {
       deleteSavedLevel(levelId);
       setSavedLevels((prev) => prev.filter((l) => l.id !== levelId));
       setVisibilityMap((prev) => {
+        const next = { ...prev };
+        delete next[levelId];
+        return next;
+      });
+      setOfficialMap((prev) => {
         const next = { ...prev };
         delete next[levelId];
         return next;
@@ -573,7 +613,9 @@ export function useStudioStore(isPlaying = false) {
     savedLevels,
     cloudEnabled,
     isLevelPublished,
+    isLevelOfficial,
     toggleLevelPublished,
+    toggleLevelOfficial,
     hasUnsavedChanges,
     validation,
     openCarKeys,

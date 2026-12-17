@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Save,
   Share2,
+  Star,
   Undo2,
   X,
   XCircle,
@@ -48,8 +49,10 @@ interface TopBarProps {
   onStopPlaytest: () => void;
   onResetPlaytest: () => void;
   onOpenPlayerPortal: () => void;
+  onOpenOfficialPortal: () => void;
   onOpenDashboard: () => void;
   onCopyPlayLink: () => void;
+  onCopyOfficialLink: () => void;
 }
 
 export function TopBar({
@@ -74,8 +77,10 @@ export function TopBar({
   onStopPlaytest,
   onResetPlaytest,
   onOpenPlayerPortal,
+  onOpenOfficialPortal,
   onOpenDashboard,
   onCopyPlayLink,
+  onCopyOfficialLink,
 }: TopBarProps) {
   const errCount = validation.issues.filter((i) => i.severity === 'error').length;
   const [rowsDraft, setRowsDraft] = useState(String(level.rows));
@@ -385,7 +390,7 @@ export function TopBar({
                 </button>
               </div>
 
-              {/* Navigation: Player Portal, Copy Link, Dashboard */}
+              {/* Navigation: Player Portal, Official Portal, Copy Links, Dashboard */}
               <div className="grid grid-cols-2 gap-2 border-t border-studio-border/80 pt-3">
                 <button
                   type="button"
@@ -402,12 +407,36 @@ export function TopBar({
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
+                    onOpenOfficialPortal();
+                  }}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 text-xs font-bold text-amber-200"
+                >
+                  <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+                  <span>Trang Official</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
                     onOpenDashboard();
                   }}
-                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 text-xs font-bold text-amber-200"
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 text-xs font-bold text-amber-200"
                 >
                   <BarChart3 className="h-4 w-4" />
                   <span>Dashboard</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCopyOfficialLink();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 text-xs font-semibold text-amber-200"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>Copy /#/official</span>
                 </button>
 
                 <button
@@ -500,6 +529,15 @@ export function TopBar({
                   className="flex h-9 w-9 items-center justify-center rounded-lg border border-indigo-400/40 bg-indigo-500/15 text-indigo-200 transition hover:bg-indigo-500/25"
                 >
                   <Share2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenOfficialPortal}
+                  title="Mở trang Màn Official riêng (/#/official)"
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30"
+                >
+                  <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" />
+                  <span>Official</span>
                 </button>
                 <button
                   type="button"

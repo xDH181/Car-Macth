@@ -5,11 +5,12 @@
 
 create extension if not exists pgcrypto;
 
--- 1. Bảng lưu các màn chơi đã tạo & trạng thái Ẩn/Hiện với người chơi
+-- 1. Bảng lưu các màn chơi đã tạo & trạng thái Ẩn/Hiện + Official với người chơi
 create table if not exists public.car_match_levels (
   id text primary key,
   name text not null,
   is_published boolean not null default true,
+  is_official boolean not null default false,
   is_sample boolean not null default false,
   definition jsonb not null,
   updated_at timestamptz not null default now()
@@ -17,6 +18,9 @@ create table if not exists public.car_match_levels (
 
 create index if not exists idx_car_match_levels_published
   on public.car_match_levels (is_published, updated_at desc);
+
+create index if not exists idx_car_match_levels_official
+  on public.car_match_levels (is_official, is_published, updated_at desc);
 
 -- 2. Bảng ghi nhận từng lượt chơi thử của người chơi (Telemetry)
 create table if not exists public.car_match_play_attempts (

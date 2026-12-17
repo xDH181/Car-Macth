@@ -22,9 +22,11 @@ import { useStudioStore } from './state/useStudioStore';
 
 function EditorStudio({
   onOpenPlayerPortal,
+  onOpenOfficialPortal,
   onOpenDashboard,
 }: {
   onOpenPlayerPortal: () => void;
+  onOpenOfficialPortal: () => void;
   onOpenDashboard: () => void;
 }) {
   const [mode, setMode] = useState<'edit' | 'play'>('edit');
@@ -76,6 +78,16 @@ function EditorStudio({
       studio.showToast(`Đã copy link người chơi: ${playUrl}`, 'success');
     } catch {
       studio.showToast(`Link người chơi: ${playUrl}`, 'info');
+    }
+  }, [studio]);
+
+  const handleCopyOfficialLink = useCallback(async () => {
+    const officialUrl = buildRouteUrl('official');
+    try {
+      await navigator.clipboard.writeText(officialUrl);
+      studio.showToast(`Đã copy link Official: ${officialUrl}`, 'success');
+    } catch {
+      studio.showToast(`Link Official: ${officialUrl}`, 'info');
     }
   }, [studio]);
 
@@ -131,8 +143,10 @@ function EditorStudio({
         onStopPlaytest={handleExitPlaytest}
         onResetPlaytest={handleResetPlaytest}
         onOpenPlayerPortal={onOpenPlayerPortal}
+        onOpenOfficialPortal={onOpenOfficialPortal}
         onOpenDashboard={onOpenDashboard}
         onCopyPlayLink={() => void handleCopyPlayLink()}
+        onCopyOfficialLink={() => void handleCopyOfficialLink()}
       />
 
       {/* Main Workspace: 2-column on Desktop, Board-first + Sticky Bottom Dock on Mobile/Portrait */}
@@ -316,7 +330,9 @@ function EditorStudio({
         sampleLevels={studio.sampleLevels}
         savedLevels={studio.savedLevels}
         isLevelPublished={studio.isLevelPublished}
+        isLevelOfficial={studio.isLevelOfficial}
         onTogglePublished={studio.toggleLevelPublished}
+        onToggleOfficial={studio.toggleLevelOfficial}
         exportJsonText={studio.exportJsonText}
         onImportJson={studio.importJsonText}
         onSelectLevel={studio.loadLevel}
@@ -361,7 +377,10 @@ export default function App() {
   const [route, navigate] = useHashRoute();
 
   if (route === 'play') {
-    return <PlayerPortal />;
+    return <PlayerPortal mode="play" />;
+  }
+  if (route === 'official') {
+    return <PlayerPortal mode="official" />;
   }
   if (route === 'dashboard') {
     return (
@@ -374,6 +393,7 @@ export default function App() {
   return (
     <EditorStudio
       onOpenPlayerPortal={() => navigate('play')}
+      onOpenOfficialPortal={() => navigate('official')}
       onOpenDashboard={() => navigate('dashboard')}
     />
   );
