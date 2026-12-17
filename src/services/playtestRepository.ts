@@ -143,14 +143,20 @@ export async function syncLevelAndVisibility(
   return { syncedToCloud: true };
 }
 
-export async function deleteCloudLevel(levelId: string): Promise<void> {
+export async function deleteCloudLevel(
+  levelId: string,
+): Promise<{ deletedFromCloud: boolean; error?: string }> {
   const vis = loadLocalVisibilityMap();
   delete vis[levelId];
   saveLocalVisibilityMap(vis);
 
   const client = getSupabase();
-  if (!client) return;
-  await client.from('car_match_levels').delete().eq('id', levelId);
+  if (!client) return { deletedFromCloud: false };
+  const { error } = await client.from('car_match_levels').delete().eq('id', levelId);
+  if (error) {
+    return { deletedFromCloud: false, error: error.message };
+  }
+  return { deletedFromCloud: true };
 }
 
 export interface PlayableLevelEntry {

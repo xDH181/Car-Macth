@@ -32,8 +32,10 @@ import {
 } from '../engine';
 import {
   deleteCloudLevel,
+  fetchLevelsCatalog,
   isCloudSyncEnabled,
   loadLocalVisibilityMap,
+  saveLocalVisibilityMap,
   syncLevelAndVisibility,
   type LevelVisibilityMap,
 } from '../services/playtestRepository';
@@ -100,6 +102,28 @@ export function useStudioStore(isPlaying = false) {
   useEffect(() => {
     saveLastActiveLevel(level);
   }, [level]);
+
+  // Hydrate Editor's saved levels & visibility map from Supabase Cloud so all devices stay in sync
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    let cancelled = false;
+    void fetchLevelsCatalog(false).then((res) => {
+      if (cancelled || res.source !== 'cloud') return;
+      const cloudCustomLevels = res.entries
+        .filter((e) => !e.isSample)
+        .map((e) => e.level);
+      const nextVis: LevelVisibilityMap = {};
+      for (const e of res.entries) {
+        nextVis[e.level.id] = e.isPublished;
+      }
+      setSavedLevels(cloudCustomLevels);
+      setVisibilityMap(nextVis);
+      saveLocalVisibilityMap(nextVis);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudEnabled]);
 
   const [activeTool, setActiveTool] = useState<EditorTool>({ kind: 'car', color: 'red' });
   const [selectedPos, setSelectedPos] = useState<GridPos | null>(null);
@@ -428,10 +452,10 @@ export function useStudioStore(isPlaying = false) {
         toSave.name = `${toSave.name} (Bản sửa)`;
       }
     }
-    const updated = saveLevelToStorage(toSave);
+    saveLevelToStorage(toSave);
     const pub = visibilityMap[toSave.id] !== false;
     setLevel(toSave);
-    setSavedLevels(updated);
+    setSavedLevels((prev) => [toSave, ...prev.filter((l) => l.id !== toSave.id)]);
     setHasUnsavedChanges(false);
     void syncLevelAndVisibility(toSave, pub).then((res) => {
       if (res.syncedToCloud) {
@@ -440,7 +464,7 @@ export function useStudioStore(isPlaying = false) {
         showToast(`Đã lưu trên máy (chưa đồng bộ Cloud: ${res.error})`, 'warn');
       }
     });
-    showToast(`Đã lưu "${toSave.name}" (${updated.length} màn đã lưu)!`, 'success');
+    showToast(`Đã lưu "${toSave.name}"!`, 'success');
   }, [level, savedLevels.length, showToast, visibilityMap]);
 
   const saveAsNewLevel = useCallback(
@@ -449,9 +473,9 @@ export function useStudioStore(isPlaying = false) {
       toSave.id = makeId('custom');
       const fallback = `${toSave.name.trim() || 'Màn mới'} (Bản ${savedLevels.length + 1})`;
       toSave.name = customName?.trim() || fallback;
-      const updated = saveLevelToStorage(toSave);
+      saveLevelToStorage(toSave);
       setLevel(toSave);
-      setSavedLevels(updated);
+      setSavedLevels((prev) => [toSave, ...prev.filter((l) => l.id !== toSave.id)]);
       setHasUnsavedChanges(false);
       void syncLevelAndVisibility(toSave, true);
       showToast(`Đã lưu thành bản mới "${toSave.name}"!`, 'success');
@@ -477,10 +501,22 @@ export function useStudioStore(isPlaying = false) {
 
   const removeSaved = useCallback(
     (levelId: string) => {
-      const updated = deleteSavedLevel(levelId);
-      setSavedLevels(updated);
-      void deleteCloudLevel(levelId);
-      showToast('Đã xóa màn chơi đã lưu.', 'info');
+      deleteSavedLevel(levelId);
+      setSavedLevels((prev) => prev.filter((l) => l.id !== levelId));
+      setVisibilityMap((prev) => {
+        const next = { ...prev };
+        delete next[levelId];
+        return next;
+      });
+      void deleteCloudLevel(levelId).then((res) => {
+        if (res.deletedFromCloud) {
+          showToast('Đã xóa màn chơi trên máy & Supabase Cloud.', 'info');
+        } else if (res.error) {
+          showToast(`Đã xóa trên máy nhưng lỗi xóa Cloud: ${res.error}`, 'warn');
+        } else {
+          showToast('Đã xóa màn chơi đã lưu.', 'info');
+        }
+      });
     },
     [showToast],
   );
