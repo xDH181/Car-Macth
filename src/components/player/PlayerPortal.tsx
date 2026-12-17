@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
+  Bot,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Cloud,
+  Gamepad2,
   HardDrive,
   LogOut,
   Play,
@@ -19,7 +23,9 @@ import {
   DIFFICULTY_RATINGS,
   LEVEL_CATEGORIES,
   LEVEL_CATEGORY_META,
+  classifyAiProvider,
   classifyLevelCategory,
+  compareNaturalNames,
   computeNextAttemptNumber,
   computePlayerLevelStats,
   countRemainingCars,
@@ -67,7 +73,7 @@ export function PlayerPortal() {
 
   const [entries, setEntries] = useState<PlayableLevelEntry[]>([]);
   const [attempts, setAttempts] = useState<PlayAttemptRecord[]>([]);
-  const [levelFilter, setLevelFilter] = useState<'all' | LevelCategory>('all');
+  const [selectedCategory, setSelectedCategory] = useState<LevelCategory | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [dataSource, setDataSource] = useState<'cloud' | 'local'>(() =>
     isCloudSyncEnabled() ? 'cloud' : 'local',
@@ -124,6 +130,10 @@ export function PlayerPortal() {
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [selectedCategory, activeEntry?.level.id]);
 
   // Live 1-second timer while playing
   useEffect(() => {
@@ -331,23 +341,41 @@ export function PlayerPortal() {
     return countRemainingCars(gameState);
   }, [gameState]);
 
-  const filteredEntries = useMemo(() => {
-    if (levelFilter === 'all') return entries;
-    return entries.filter(
-      (e) => classifyLevelCategory(e.level.name, e.isSample) === levelFilter,
-    );
-  }, [entries, levelFilter]);
+  const entriesByCategory = useMemo(() => {
+    const grouped: Record<LevelCategory, PlayableLevelEntry[]> = {
+      tutorial: [],
+      player_design: [],
+      ai_design: [],
+    };
+    for (const e of entries) {
+      grouped[classifyLevelCategory(e.level.name, e.isSample)].push(e);
+    }
+    // Sort custom groups naturally by name; keep Tutorial in canonical order (LV5 -> LV6 -> LV31 -> LV37)
+    grouped.player_design.sort((a, b) => compareNaturalNames(a.level.name, b.level.name));
+    grouped.ai_design.sort((a, b) => {
+      const pa = classifyAiProvider(a.level.name);
+      const pb = classifyAiProvider(b.level.name);
+      if (pa !== pb) return pa === 'gpt' ? -1 : 1; // GPT on top, Gemini below
+      return compareNaturalNames(a.level.name, b.level.name);
+    });
+    return grouped;
+  }, [entries]);
 
-  // Helper to get next published level within active filter (or full catalog) for "Màn tiếp theo"
+  const orderedCategoryEntries = useMemo(() => {
+    if (!selectedCategory) return entries;
+    return entriesByCategory[selectedCategory];
+  }, [entries, entriesByCategory, selectedCategory]);
+
+  // Helper to get next published level within active category for "Màn tiếp theo"
   const nextEntry = useMemo(() => {
     if (!activeEntry) return null;
-    const pool = filteredEntries.some((e) => e.level.id === activeEntry.level.id)
-      ? filteredEntries
+    const pool = orderedCategoryEntries.some((e) => e.level.id === activeEntry.level.id)
+      ? orderedCategoryEntries
       : entries;
     const idx = pool.findIndex((e) => e.level.id === activeEntry.level.id);
     if (idx === -1 || idx + 1 >= pool.length) return null;
     return pool[idx + 1];
-  }, [activeEntry, entries, filteredEntries]);
+  }, [activeEntry, entries, orderedCategoryEntries]);
 
   // -------------------------------------------------------------------------
   // SCREEN 1: PLAYER NAME ENTRY GATE
@@ -447,21 +475,145 @@ export function PlayerPortal() {
   }
 
   // -------------------------------------------------------------------------
-  // SCREEN 2: LEVEL SELECT BOARD
+  // SCREEN 2A & 2B: CATEGORY WIDGET HUB -> FILTERED LEVEL SELECT BOARD
   // -------------------------------------------------------------------------
   if (!activeEntry || !gameState) {
     const clearedCount = entries.filter(
       (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
     ).length;
-    const categoryCounts: Record<LevelCategory, number> = {
-      tutorial: 0,
-      player_design: 0,
-      ai_design: 0,
+
+    const categoryCards: Array<{
+      id: LevelCategory;
+      title: string;
+      subtitle: string;
+      Icon: typeof BookOpen;
+      cardClass: string;
+      iconWrapClass: string;
+      barClass: string;
+      ctaLabel: string;
+    }> = [
+      {
+        id: 'tutorial',
+        title: 'Tutorial',
+        subtitle: 'Màn mẫu hướng dẫn luật chơi & các chướng ngại cơ bản',
+        Icon: BookOpen,
+        cardClass:
+          'border-emerald-400/35 bg-gradient-to-br from-emerald-500/15 via-studio-panel to-studio-panel hover:border-emerald-400/70',
+        iconWrapClass: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40',
+        barClass: 'bg-emerald-400',
+        ctaLabel: 'Vào học chơi',
+      },
+      {
+        id: 'player_design',
+        title: 'Player Design',
+        subtitle: 'Các màn thử thách do người chơi tự thiết kế',
+        Icon: Gamepad2,
+        cardClass:
+          'border-sky-400/35 bg-gradient-to-br from-sky-500/15 via-studio-panel to-studio-panel hover:border-sky-400/70',
+        iconWrapClass: 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40',
+        barClass: 'bg-sky-400',
+        ctaLabel: 'Chơi ngay',
+      },
+      {
+        id: 'ai_design',
+        title: 'AI Design',
+        subtitle: 'Bộ màn chơi sáng tạo bởi GPT & Gemini',
+        Icon: Bot,
+        cardClass:
+          'border-violet-400/35 bg-gradient-to-br from-violet-500/15 via-studio-panel to-studio-panel hover:border-violet-400/70',
+        iconWrapClass: 'bg-violet-500/20 text-violet-300 ring-1 ring-violet-400/40',
+        barClass: 'bg-violet-400',
+        ctaLabel: 'Thử sức AI',
+      },
+    ];
+
+    const renderLevelCard = (entry: PlayableLevelEntry) => {
+      const lvl: LevelDefinition = entry.level;
+      const rep = validateLevel(lvl);
+      const stats = computePlayerLevelStats(attempts, playerName, lvl.id);
+      const features: string[] = [];
+      if (lvl.cells.some((row) => row.some((c) => c.kind === 'blind_box'))) {
+        features.push('Hộp mù');
+      }
+      if (lvl.cells.some((row) => row.some((c) => c.kind === 'single_tunnel'))) {
+        features.push('Hầm đơn');
+      }
+      if (lvl.lockedTunnels.length > 0) {
+        features.push('Hầm khóa');
+      }
+
+      return (
+        <div
+          key={lvl.id}
+          className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow transition hover:-translate-y-0.5 ${
+            stats.wins > 0
+              ? 'border-emerald-400/40 bg-studio-panel'
+              : 'border-studio-border bg-studio-panel hover:border-sky-400/50'
+          }`}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <h2 className="font-display text-base font-bold leading-snug text-white">
+                {lvl.name}
+              </h2>
+              {stats.wins > 0 ? (
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>Đã qua</span>
+                </span>
+              ) : stats.attempts > 0 ? (
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
+                  Thử {stats.attempts} lần
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 tabular-nums">
+              <span>
+                {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
+              </span>
+              {features.length > 0 && (
+                <span className="text-slate-500">· {features.join(', ')}</span>
+              )}
+            </div>
+
+            {stats.attempts > 0 && (
+              <div className="pt-0.5 text-[11px] text-slate-300 tabular-nums">
+                <span className="text-emerald-300">{stats.wins} thắng</span> ·{' '}
+                <span className="text-rose-300">{stats.losses} thua</span>
+                {stats.bestWinSeconds !== null && (
+                  <>
+                    {' '}
+                    · Kỷ lục{' '}
+                    <strong className="text-sky-300">
+                      {formatDuration(stats.bestWinSeconds)}
+                    </strong>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => launchLevel(entry)}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow-[0_3px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            <span>{stats.wins > 0 ? 'Chơi lại' : 'Chơi ngay'}</span>
+          </button>
+        </div>
+      );
     };
-    for (const e of entries) {
-      categoryCounts[classifyLevelCategory(e.level.name, e.isSample)] += 1;
-    }
-    const visibleEntries = filteredEntries;
+
+    const gptEntries =
+      selectedCategory === 'ai_design'
+        ? entriesByCategory.ai_design.filter((e) => classifyAiProvider(e.level.name) === 'gpt')
+        : [];
+    const geminiEntries =
+      selectedCategory === 'ai_design'
+        ? entriesByCategory.ai_design.filter((e) => classifyAiProvider(e.level.name) === 'gemini')
+        : [];
 
     return (
       <div className="min-h-screen bg-studio-bg text-slate-50">
@@ -469,12 +621,26 @@ export function PlayerPortal() {
         <header className="sticky top-0 z-30 border-b border-studio-border bg-studio-panel/95 backdrop-blur-md">
           <div className="mx-auto flex h-[56px] max-w-5xl items-center justify-between gap-2 px-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 font-display text-base font-extrabold text-slate-950 shadow">
-                C
-              </div>
+              {selectedCategory ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory(null)}
+                  className="flex h-9 shrink-0 items-center gap-1 rounded-xl border border-studio-border bg-studio-elevated px-2.5 text-xs font-bold text-slate-100 hover:border-sky-400 sm:px-3"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Chọn mục</span>
+                </button>
+              ) : (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 font-display text-base font-extrabold text-slate-950 shadow">
+                  C
+                </div>
+              )}
+
               <div className="min-w-0">
                 <h1 className="truncate font-display text-sm font-bold text-white sm:text-base">
-                  Chọn màn chơi
+                  {selectedCategory
+                    ? LEVEL_CATEGORY_META[selectedCategory].label
+                    : 'Chọn chế độ chơi'}
                 </h1>
                 <p className="truncate text-[11px] text-slate-300 tabular-nums">
                   <strong className="text-sky-300">{playerName}</strong> · Đã qua{' '}
@@ -489,6 +655,7 @@ export function PlayerPortal() {
               type="button"
               onClick={() => {
                 setNameConfirmed(false);
+                setSelectedCategory(null);
                 setNameInput(playerName);
               }}
               className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-studio-border bg-studio-elevated px-3 text-xs font-semibold text-slate-200 transition hover:border-sky-400/60"
@@ -499,138 +666,204 @@ export function PlayerPortal() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
-          {/* 3-Category Filter Pills: Tutorial / Player Design / AI Design */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setLevelFilter('all')}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                levelFilter === 'all'
-                  ? 'bg-emerald-400 text-slate-950 shadow'
-                  : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
-              }`}
-            >
-              Tất cả ({entries.length})
-            </button>
-
-            {LEVEL_CATEGORIES.map((cat) => {
-              const meta = LEVEL_CATEGORY_META[cat];
-              const count = categoryCounts[cat];
-              const isActive = levelFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setLevelFilter(cat)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                    isActive
-                      ? meta.pillActiveClass
-                      : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {meta.label} ({count})
-                </button>
-              );
-            })}
-          </div>
-
+        <main className="mx-auto max-w-5xl space-y-4 px-3 py-3.5 sm:space-y-5 sm:px-6 sm:py-8">
           {loading ? (
             <div className="rounded-2xl border border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
               Đang tải danh sách màn chơi...
             </div>
-          ) : visibleEntries.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
-              Chưa có màn chơi nào trong mục này.
+          ) : !selectedCategory ? (
+            /* SCREEN 2A: 3 BIG CATEGORY WIDGETS (Tutorial / Player Design / AI Design) */
+            <div className="space-y-3 sm:space-y-5">
+              <div className="text-center sm:text-left">
+                <h2 className="font-display text-lg font-extrabold text-white sm:text-2xl">
+                  Chọn bộ màn chơi bạn muốn thử
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">
+                  Chọn 1 trong 3 chế độ bên dưới để xem danh sách màn tương ứng.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3">
+                {categoryCards.map(
+                  ({ id, title, subtitle, Icon, cardClass, iconWrapClass, barClass, ctaLabel }) => {
+                    const list = entriesByCategory[id];
+                    const cleared = list.filter(
+                      (e) => computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
+                    ).length;
+                    const pct = list.length > 0 ? Math.round((cleared / list.length) * 100) : 0;
+
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSelectedCategory(id)}
+                        className={`group flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left shadow-xl transition hover:-translate-y-1 active:scale-[0.99] sm:gap-5 sm:rounded-3xl sm:p-6 ${cardClass}`}
+                      >
+                        <div className="space-y-2.5 sm:space-y-4">
+                          <div className="flex items-center justify-between gap-3">
+                            <div
+                              className={`flex h-10 w-10 items-center justify-center rounded-xl sm:h-12 sm:w-12 sm:rounded-2xl ${iconWrapClass}`}
+                            >
+                              <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                            </div>
+                            <span className="rounded-full border border-white/15 bg-studio-bg/80 px-2.5 py-0.5 text-xs font-bold text-white tabular-nums sm:px-3 sm:py-1">
+                              {list.length} màn
+                            </span>
+                          </div>
+
+                          <div>
+                            <h3 className="font-display text-xl font-extrabold text-white sm:text-2xl">
+                              {title}
+                            </h3>
+                            <p className="mt-1 text-xs leading-snug text-slate-300 sm:mt-1.5 sm:text-sm sm:leading-relaxed">
+                              {subtitle}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5 sm:space-y-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300 tabular-nums">
+                              <span>Tiến độ</span>
+                              <span>
+                                {cleared}/{list.length} đã qua ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-bg sm:h-2">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between rounded-xl border border-white/10 bg-studio-bg/60 px-3 py-2 text-xs font-bold text-white transition group-hover:border-white/25 group-hover:bg-studio-bg/90 sm:px-3.5 sm:py-2.5">
+                            <span>{ctaLabel}</span>
+                            <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  },
+                )}
+              </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-              {visibleEntries.map((entry) => {
-                const lvl: LevelDefinition = entry.level;
-                const rep = validateLevel(lvl);
-                const stats = computePlayerLevelStats(attempts, playerName, lvl.id);
-                const category = classifyLevelCategory(lvl.name, entry.isSample);
-                const catMeta = LEVEL_CATEGORY_META[category];
-                const features: string[] = [];
-                if (lvl.cells.some((row) => row.some((c) => c.kind === 'blind_box'))) {
-                  features.push('Hộp mù');
-                }
-                if (lvl.cells.some((row) => row.some((c) => c.kind === 'single_tunnel'))) {
-                  features.push('Hầm đơn');
-                }
-                if (lvl.lockedTunnels.length > 0) {
-                  features.push('Hầm khóa');
-                }
+            /* SCREEN 2B: LEVELS INSIDE SELECTED CATEGORY ONLY */
+            <div className="space-y-5">
+              {/* Quick Category Switcher Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {LEVEL_CATEGORIES.map((cat) => {
+                  const meta = LEVEL_CATEGORY_META[cat];
+                  const isActive = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        isActive
+                          ? meta.pillActiveClass
+                          : 'border border-studio-border bg-studio-panel text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {meta.label} ({entriesByCategory[cat].length})
+                    </button>
+                  );
+                })}
+              </div>
 
-                return (
-                  <div
-                    key={lvl.id}
-                    className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow transition hover:-translate-y-0.5 ${
-                      stats.wins > 0
-                        ? 'border-emerald-400/40 bg-studio-panel'
-                        : 'border-studio-border bg-studio-panel hover:border-sky-400/50'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${catMeta.badgeClass}`}
-                        >
-                          {catMeta.label}
+              {orderedCategoryEntries.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel p-10 text-center text-sm text-slate-300">
+                  Chưa có màn chơi nào trong mục này.
+                </div>
+              ) : selectedCategory === 'ai_design' ? (
+                /* AI DESIGN: 2 DISTINCT REGIONS — TOP: GPT, BOTTOM: GEMINI */
+                <div className="space-y-6">
+                  {/* Top Region: GPT */}
+                  <section className="space-y-3 rounded-3xl border border-emerald-400/30 bg-studio-panel/50 p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-2 border-b border-studio-border/80 pb-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/20 font-display text-xs font-extrabold text-emerald-300 ring-1 ring-emerald-400/40">
+                          GPT
                         </span>
-                        {stats.wins > 0 ? (
-                          <span className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>Đã qua</span>
-                          </span>
-                        ) : stats.attempts > 0 ? (
-                          <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 tabular-nums">
-                            Thử {stats.attempts} lần
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <h2 className="font-display text-base font-bold leading-snug text-white">
-                        {lvl.name}
-                      </h2>
-
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 tabular-nums">
-                        <span>
-                          {lvl.rows}×{lvl.cols} · {rep.totalCars} xe
-                        </span>
-                        {features.length > 0 && (
-                          <span className="text-slate-500">· {features.join(', ')}</span>
-                        )}
-                      </div>
-
-                      {stats.attempts > 0 && (
-                        <div className="pt-0.5 text-[11px] text-slate-300 tabular-nums">
-                          <span className="text-emerald-300">{stats.wins} thắng</span> ·{' '}
-                          <span className="text-rose-300">{stats.losses} thua</span>
-                          {stats.bestWinSeconds !== null && (
-                            <>
-                              {' '}
-                              · Kỷ lục{' '}
-                              <strong className="text-sky-300">
-                                {formatDuration(stats.bestWinSeconds)}
-                              </strong>
-                            </>
-                          )}
+                        <div>
+                          <h2 className="font-display text-base font-extrabold text-white">
+                            GPT
+                          </h2>
+                          <p className="text-[11px] text-slate-400 tabular-nums">
+                            {gptEntries.length} màn chơi
+                          </p>
                         </div>
-                      )}
+                      </div>
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 tabular-nums">
+                        Đã qua{' '}
+                        {
+                          gptEntries.filter(
+                            (e) =>
+                              computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
+                          ).length
+                        }
+                        /{gptEntries.length}
+                      </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => launchLevel(entry)}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-green-500 font-display text-sm font-extrabold text-slate-950 shadow-[0_3px_0_#15803d] transition hover:brightness-105 active:translate-y-0.5"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      <span>{stats.wins > 0 ? 'Chơi lại' : 'Chơi ngay'}</span>
-                    </button>
-                  </div>
-                );
-              })}
+                    {gptEntries.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-400">
+                        Chưa có màn GPT nào.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {gptEntries.map(renderLevelCard)}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Bottom Region: Gemini */}
+                  <section className="space-y-3 rounded-3xl border border-sky-400/30 bg-studio-panel/50 p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-2 border-b border-studio-border/80 pb-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40">
+                          <Sparkles className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <h2 className="font-display text-base font-extrabold text-white">
+                            Gemini
+                          </h2>
+                          <p className="text-[11px] text-slate-400 tabular-nums">
+                            {geminiEntries.length} màn chơi
+                          </p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 tabular-nums">
+                        Đã qua{' '}
+                        {
+                          geminiEntries.filter(
+                            (e) =>
+                              computePlayerLevelStats(attempts, playerName, e.level.id).wins > 0,
+                          ).length
+                        }
+                        /{geminiEntries.length}
+                      </span>
+                    </div>
+
+                    {geminiEntries.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-400">
+                        Chưa có màn Gemini nào.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {geminiEntries.map(renderLevelCard)}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              ) : (
+                /* TUTORIAL OR PLAYER DESIGN: CLEAN GRID OF THAT CATEGORY ONLY */
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+                  {orderedCategoryEntries.map(renderLevelCard)}
+                </div>
+              )}
             </div>
           )}
         </main>

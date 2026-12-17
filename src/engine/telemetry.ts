@@ -53,6 +53,20 @@ export function classifyLevelCategory(name: string, isSample: boolean): LevelCat
   return 'player_design';
 }
 
+export type AiProviderGroup = 'gpt' | 'gemini';
+
+export function classifyAiProvider(name: string): AiProviderGroup {
+  const normalized = name.trim();
+  if (/^gpt\b/i.test(normalized) || /^gpt[\s\-_0-9]/i.test(normalized)) {
+    return 'gpt';
+  }
+  return 'gemini';
+}
+
+export function compareNaturalNames(a: string, b: string): number {
+  return a.trim().localeCompare(b.trim(), 'vi', { numeric: true, sensitivity: 'base' });
+}
+
 export type DifficultyRating = 'easy' | 'medium' | 'hard' | 'super_hard';
 
 export const DIFFICULTY_RATINGS: readonly DifficultyRating[] = [

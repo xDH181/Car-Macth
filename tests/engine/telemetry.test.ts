@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyAiProvider,
   classifyLevelCategory,
+  compareNaturalNames,
   computeLevelAnalytics,
   computeLevelDifficultySummaries,
   computeNextAttemptNumber,
@@ -172,5 +174,14 @@ describe('Telemetry & Analytics Engine', () => {
     expect(classifyLevelCategory('GPT-4o Stage', false)).toBe('ai_design');
     expect(classifyLevelCategory('DH181 - 2', false)).toBe('player_design');
     expect(classifyLevelCategory('LV51 - Medium', false)).toBe('player_design');
+
+    expect(classifyAiProvider('GPT -  1')).toBe('gpt');
+    expect(classifyAiProvider('gpt-2')).toBe('gpt');
+    expect(classifyAiProvider('Gemini - 1')).toBe('gemini');
+    expect(['Gemini - 10', 'Gemini - 2', 'Gemini - 1'].sort(compareNaturalNames)).toEqual([
+      'Gemini - 1',
+      'Gemini - 2',
+      'Gemini - 10',
+    ]);
   });
 });
